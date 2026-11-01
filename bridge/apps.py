@@ -53,6 +53,18 @@ APPS = [
      "jw": [], "deeplink": "app"},
     {"id": "spotify", "name": "Spotify", "package": "com.spotify.tv.android", "colour": "#1DB954",
      "jw": [], "deeplink": "app"},
+    # German apps, seen on a 2020 Samsung in Germany (November 2026). Their package is the Tizen id
+    # that TV lists, since no Android TV with them has been checked yet.
+    {"id": "ard", "name": "ARD Mediathek", "package": "SrAoJxGQUf.ARD", "colour": "#003480",
+     "jw": ["daserstemediathek", "ardplus"], "deeplink": "app"},
+    {"id": "zdf", "name": "ZDF", "package": "yPSlpvfeTf.ZDFmediathek", "colour": "#FA7D19",
+     "jw": ["zdf"], "deeplink": "app"},
+    {"id": "joyn", "name": "Joyn", "package": "cg2m3QSB89.7tv", "colour": "#111111",
+     "jw": ["joynde", "joyndeplus"], "deeplink": "app"},
+    {"id": "rtl-plus", "name": "RTL+", "package": "KbRHmu0vrC.TVNOWPREMIUM", "colour": "#E5002D",
+     "jw": ["rtlplus"], "deeplink": "app"},
+    {"id": "wow", "name": "WOW", "package": "Mo5FtpAjGy.Skyonline", "colour": "#0B1F3A",
+     "jw": ["skyticket"], "deeplink": "app"},
     {"id": "moonlight", "name": "Moonlight", "package": "com.limelight", "colour": "#2A2A2A",
      "jw": [], "deeplink": "app"},
     {"id": "settings", "name": "Settings", "package": "com.android.tv.settings", "colour": "#5F6368",

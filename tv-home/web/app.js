@@ -120,6 +120,9 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var data = { shows: [], showsBy: {}, apps: [], screens: [], bridge: null };
+  // No Watch Next to read (a Samsung): the shelf also shows the apps each person opened last on this
+  // TV, kept here per person (tvhome.recent.<id>), after whatever the bridge has to keep watching.
+  var RECENT = !!(TV && !TV.watchNext);
   // Whose Keep watching is showing. Remembered on this TV. Any number of people: none or one shows
   // no switcher, two the pill switch, three or more a round head icon that opens a list.
   // With nobody set up, everything is shown ("both" to the bridge).
@@ -732,7 +735,8 @@
   // ---------------- who is watching: none, a pill switch for two, a head icon and a list for more ----------------
   var PALETTE = ["#ff9f0a", "#30b350", "#0a84ff", "#bf5af2", "#ff375f", "#00a5a8", "#5e5ce6", "#ac8e68"];
   function peopleCount() { return NOBODY ? 0 : PEOPLE.length; }
-  function isHead() { return peopleCount() >= 3; }
+  // home.people_menu: the head icon and its list for two people too, instead of the pill
+  function isHead() { return peopleCount() >= 3 || (peopleCount() === 2 && HOME.people_menu === true); }
   function colourOf(p) {
     if (p.colour) return p.colour;
     for (var h = 0, i = 0; i < p.id.length; i++) h = (h * 31 + p.id.charCodeAt(i)) >>> 0;
@@ -746,10 +750,12 @@
   function renderPeople() {
     var el = $("people"), n = peopleCount();
     el.classList.toggle("none", n < 2);
-    el.classList.toggle("head", n >= 3);
-    if (n >= 3) {
+    var named = isHead() && HOME.people_menu === true;   // the name beside the head
+    el.classList.toggle("head", isHead());
+    el.classList.toggle("named", named);
+    if (isHead()) {
       var cur = PEOPLE[whoIndex()];
-      el.innerHTML = avatarHTML(cur) + '<span class="sr">' + esc(cur.name) + "</span>";
+      el.innerHTML = avatarHTML(cur) + '<span class="' + (named ? "pname" : "sr") + '">' + esc(cur.name) + "</span>";
     } else {
       el.innerHTML = PEOPLE.map(function (p) {
         return '<span class="person' + (p.id === who ? " on" : "") + '">' + esc(p.name) + "</span>";
@@ -803,14 +809,19 @@
   function renderShelf() {
     var track = $("shelf");
     data.shows = data.showsBy[who] || [];
-    var anyone = PEOPLE.some(function (p) { return (data.showsBy[p.id] || []).length; });
+    var onlyRecent = RECENT && !data.shows.some(function (it) { return !it.recent; });
+    $("shelf-title").textContent = t(onlyRecent ? "recently_opened" : "keep_watching");
+    // recently opened apps: the row and the switcher stay, so each person can see their own
+    var anyone = RECENT || PEOPLE.some(function (p) { return (data.showsBy[p.id] || []).length; });
     // nobody has anything on the go: no empty box, the photo has the space
     $("shelf-section").classList.toggle("empty", !anyone);
     $("people").classList.toggle("empty", !anyone);
     renderPeople();
     if (!data.shows.length) {
       var name = PEOPLE[whoIndex()].name;
-      track.innerHTML = '<p class="shelf-none">' + esc(peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name })) + "</p>";
+      var none = RECENT ? (peopleCount() < 2 ? t("recent_none_all") : t("recent_none", { name: name }))
+        : peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name });
+      track.innerHTML = '<p class="shelf-none">' + esc(none) + "</p>";
       shelfEls = [];
       return;
     }
@@ -818,6 +829,7 @@
       // lock screen notifications: the first three shows as glass cards
       data.shows = data.shows.slice(0, 3);
       track.innerHTML = data.shows.map(function (it) {
+        if (it.recent) return recentCard(it);
         var art = it.backdrop || it.poster, pkg = it.app && it.app.package;
         var ep = it.season && it.episode ? "S" + it.season + " E" + it.episode : (it.episode_title || "");
         return '<div class="tile ncard">' +
@@ -839,6 +851,40 @@
         badge + bar + '</div><div class="caption"><b>' + esc(it.title) + "</b><span>" + esc(subtitle(it)) + "</span></div></div>";
     }).join("");
     shelfEls = Array.prototype.slice.call(track.children);
+  }
+
+  // ---------------- recently opened (RECENT) ----------------
+  function recentKey() { return "tvhome.recent." + (who || "all"); }
+  function recentFor(id) {
+    var by = {};
+    data.apps.forEach(function (a) { by[a.package] = a; });
+    return (kept("tvhome.recent." + id) || []).filter(function (r) { return r && by[r.p]; }).map(function (r) {
+      return { recent: true, id: r.p, title: by[r.p].name, at: r.at, app: { package: r.p, name: by[r.p].name } };
+    });
+  }
+  // the bridge's shows first, then the apps opened lately that are not already there
+  function withRecent(id, items) {
+    var shows = items.filter(function (it) { return !it.recent; });
+    var have = shows.map(function (it) { return it.app && it.app.package; });
+    return shows.concat(recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
+  }
+  function noteRecent(pkg) {
+    var list = (kept(recentKey()) || []).filter(function (r) { return r && r.p !== pkg; });
+    list.unshift({ p: pkg, at: Date.now() });
+    keep(recentKey(), list.slice(0, 12));
+    if (who) data.showsBy[who] = withRecent(who, data.showsBy[who] || []);
+  }
+  // today: the time; before that: the weekday and the time
+  function whenOpened(at) {
+    var d = new Date(at), loc = window.I18N ? window.I18N.locale() : "en-AU";
+    var time = d.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit", hour12: !CLOCK24 });
+    return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString(loc, { weekday: "long" }) + " " + time;
+  }
+  function recentCard(it) {
+    var icon = iconUrl(it.app.package);
+    return '<div class="tile ncard">' +
+      (icon ? '<img class="thumb logo" src="' + esc(icon) + '" alt="" decoding="async">' : '<span class="thumb none"></span>') +
+      '<div class="t"><div class="nap">' + esc(it.at ? whenOpened(it.at) : "") + "</div><b>" + esc(it.title) + "</b></div></div>";
   }
 
   // ---------------- apps ----------------
@@ -1041,6 +1087,7 @@
     persistOrder();
   }
   function opened(pkg) {
+    if (RECENT) noteRecent(pkg);
     if (!isNew(pkg)) return;
     newApps = newApps.filter(function (p) { return p !== pkg; });
     keep("tvhome.apps.new", newApps);
@@ -1297,6 +1344,7 @@
     if (zone === "shelf") {
       var it = data.shows[s];
       if (!it) return;
+      if (it.recent) { opened(it.app.package); if (TV) TV.launch(it.app.package); return; }
       status(it.app ? t("opening_in", { title: it.title, app: it.app.name }) : t("opening", { title: it.title }), true);
       if (it.wn && TV && TV.openWatchNext) {
         if (!TV.openWatchNext(String(it.id)) && it.app) TV.launch(it.app.package);
@@ -2311,6 +2359,8 @@
         var wn = [];
         try { wn = JSON.parse(TV.watchNext()) || []; } catch (e) {}
         PEOPLE.forEach(function (p) { data.showsBy[p.id] = wn; });
+      } else if (RECENT) {
+        PEOPLE.forEach(function (p) { data.showsBy[p.id] = recentFor(p.id); });
       }
       detectNew();
       status(ALONE ? "" : t("computer_off"), true);
@@ -2343,6 +2393,7 @@
         if (!apps) apps = (data.bridgeApps || []).filter(function (a) { return a.installed !== false && a.id !== "home"; })
           .map(function (a) { return { kind: "app", id: a.id, name: a.name, package: a.package, colour: a.colour }; });
         data.apps = sortApps(apps);
+        if (RECENT) PEOPLE.forEach(function (p) { data.showsBy[p.id] = withRecent(p.id, data.showsBy[p.id] || []); });
         if (!data.bridge) {   // no bridge: the order this TV keeps itself
           var lo = kept("tvhome.order.tv");
           if (lo && lo.packages) data.order = { saved: true, line: lo.line, packages: lo.packages };

@@ -117,7 +117,7 @@ out the same way. The phone's People sheet keeps these marks when it renames or 
 ```
 
 - **None or one person:** no switcher. Keep watching shows everything.
-- **Two:** the pill switch at the top left.
+- **Two:** the pill switch at the top left, or the head icon and its list with `home.people_menu`.
 - **Three or more:** a round head icon with the person's initial. OK opens the list.
 
 The list order is the order on screen. After the first start the bridge keeps the list in
@@ -153,6 +153,7 @@ Home settings saves to the same `bridge/data/people.json` the phone uses.
 | `clock` [the language's usual clock: `24h` in Italian, `12h` in the others] | `12h` (5:30 pm) or `24h` (17:30). |
 | `hide_packages` [none] | Android package names never shown on the home or in More apps, for a maker's own clutter (help apps, file browsers, screen sharing tools). `survey-tv.py` lists every TV app with its package name. For example `["com.example.tvhelp"]`. |
 | `updates` [none: the TV asks once] | The answer to "tell you when a new couch-tv version is out?", asked at setup: `notify` (the TV home looks on GitHub once a week and puts a dot on the gear tile) or `manual` (nothing by itself; Home settings, Updates, Check for updates now). Used only until the TV has an answer; after that the switch in Home settings, Updates wins. Option C has no updates. |
+| `people_menu` [false] | `true`: with two people, the round head icon and its list (as for three or more) instead of the pill switch, with the name beside it. |
 | `dock_size` [10] | How many apps sit in the Night dock before Settings and More apps. 1 to 10. Everything else is behind More apps. The phone's Arrange apps keeps to the same number. |
 | `language` [the TV's own language if the home speaks it, else `en`] | The TV home's language until someone picks one in Home settings: `en` (English), `es` (Spanish), `es-MX` (Mexican Spanish), `it` (Italian) or `de` (German, TV home only). The phone remote has its own choice, "Same as the TV" by default. |
 

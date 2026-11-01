@@ -257,6 +257,9 @@ def _home(h):
     # or manual (only "Check for updates now"). Without it the TV home asks once on screen.
     if h.get("updates") in ("notify", "manual"):
         out["updates"] = h["updates"]
+    # two people: the head icon and its list instead of the pill switch
+    if h.get("people_menu") is True:
+        out["people_menu"] = True
     return out
 
 

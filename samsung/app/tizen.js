@@ -14,6 +14,11 @@
   BRIDGE = decodeURIComponent(BRIDGE);
   var TV_ID = (location.search.match(/[?&]tv=([a-z0-9-]+)/) || [])[1] || "";
 
+  // 2020 and 2021 TVs (Chromium 85 and older) draw the scenes without full-screen filters (app.css,
+  // "lite"): a 2020 TV stuttered through every fade with them.
+  var CHROME = parseInt((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1], 10) || 0;
+  if (CHROME && CHROME < 85) document.documentElement.classList.add("lite");
+
   // ---------- optional debug log (build.py --log-url), for testing without a screenshot ----------
   var LOG = S.log || "";
   function send(kind, data) {
@@ -55,7 +60,10 @@
   // 10 character package id (Tubi is 3KA0pm7a7V); system ones are org.tizen.* or com.samsung.*.
   // A few store-installed extras are Samsung's own and stay hidden.
   var STORE = /^[A-Za-z0-9]{10}$/;
-  var HIDE = /^(e-Manual|Security Center|Samsung Promotion|Smarthub Connection Test)$/i;
+  var HIDE = /^(e-Manual|Security Center|Samsung Promotion|Smarthub Connection Test|Samsung TV Plus Privacy Settings|TVDeviceCare)$/i;
+  // apps' own background parts, listed as apps of their own (ArdMTContinueWatchingService, Aria
+  // Video CW BG Service, Mo5FtpAjGy.service)
+  var PART = /service$/i;
   var byPkg = {}, shown = [];
   tizenApps.forEach(function (a) {
     if (a.id === SELF || a.packageId === SELF.split(".")[0]) return;
@@ -63,7 +71,8 @@
     if (pkg && !byPkg[pkg]) {
       byPkg[pkg] = a;
       shown.push({ package: pkg, label: MAP[pkg].name || a.name });
-    } else if (!pkg && a.show && STORE.test(a.packageId || "") && !HIDE.test(a.name || "") && !byPkg[a.id]) {
+    } else if (!pkg && a.show && STORE.test(a.packageId || "") && !HIDE.test(a.name || "") &&
+        !PART.test(a.id.split(".").pop() || "") && !byPkg[a.id]) {
       byPkg[a.id] = a;
       shown.push({ package: a.id, label: a.name });
     }

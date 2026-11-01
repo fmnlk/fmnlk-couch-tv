@@ -46,6 +46,15 @@ TV on the computer:
   needed one fix for the Frame's older browser (no `inset` in CSS), which showed no photos and two
   clocks before it.
 
+- **On a 2020 Samsung (GU82TU8079, Tizen 5.5), 1 November 2026, in Germany:** installed with
+  Apps2Samsung 3.1 and a new Samsung account. Its older browser had the same `inset` problem in
+  Home settings (they did not open) and stuttered through every scene fade; both fixed (`inset`
+  written out, and the "lite" drawing in `tizen.js`). The TV's remote channel on port 8001 answers
+  `ms.channel.unauthorized`, so the app cannot switch the TV off by itself: the sleep timer needs
+  the bridge. With no Watch Next on a Samsung, the shelf also shows each person's recently opened
+  apps. The TV lists apps' background parts (names ending in "Service") as apps; they are hidden.
+  The bridge on a Mac that is only on some of the time works: when it is off, the app runs alone.
+
 ## What works and what does not
 
 | | Samsung |
