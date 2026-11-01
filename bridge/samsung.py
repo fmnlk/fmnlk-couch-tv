@@ -39,6 +39,8 @@ from tv import TVUnavailable
 # The couch-tv app's id on the TV (samsung/app/config.xml). "app_id" on the TV in config.json wins.
 COUCH_APP = "CouchTVApp.Home"
 HOME_PACKAGE = "app.couchtv.launcher"
+# a Samsung store app's Tizen id: a 10 character package id, a dot, the app's name (cg2m3QSB89.7tv)
+TIZEN_ID = re.compile(r"^[A-Za-z0-9]{10}\.[A-Za-z0-9_-]+$")
 
 KEYS = {
     "up": "KEY_UP", "down": "KEY_DOWN", "left": "KEY_LEFT", "right": "KEY_RIGHT",
@@ -117,6 +119,10 @@ class SamsungTV:
         self.visible = None         # the Tizen id of the app on screen, None for TV/HDMI/menus
         self.ids = {}               # Tizen id -> android-style package, for what is installed
         self._ids_checked = 0.0
+        # A 2020 GU82TU8079 answers the REST port one request at a time, about 2 s each, and lets
+        # the rest time out (then stays busy with them for a minute). So every request waits its turn.
+        self._rest_lock = asyncio.Lock()
+        self._ids_lock = asyncio.Lock()   # one look through the apps at a time (the watcher and a request)
         self._vol = {}
         self._listeners = set()
         self._session = None
@@ -205,11 +211,13 @@ class SamsungTV:
         return self.ip
 
     async def _get_json(self, path, timeout=3):
-        s = await self._http()
-        async with s.get(f"http://{self.ip}:8001{path}", timeout=aiohttp.ClientTimeout(total=timeout)) as r:
-            if r.status == 404:
-                return None
-            return await r.json(content_type=None)
+        async with self._rest_lock:
+            s = await self._http()
+            async with s.get(f"http://{self.ip}:8001{path}", timeout=aiohttp.ClientTimeout(total=max(timeout, 5)),
+                             headers={"Connection": "close"}) as r:
+                if r.status == 404:
+                    return None
+                return await r.json(content_type=None)
 
     async def _read_device(self):
         try:
@@ -230,14 +238,25 @@ class SamsungTV:
 
     async def refresh_installed(self, force=False):
         """Which catalogue apps are on the TV: asks the TV about each known id (Samsung removed the
-        call that listed them all). Every 30 minutes, about 30 quick requests."""
+        call that listed them all). Every 30 minutes, about 30 requests, one after another."""
         if not force and time.time() - self._ids_checked < 1800 and self.ids:
             return self.ids
+        async with self._ids_lock:
+            if not force and time.time() - self._ids_checked < 1800 and self.ids:
+                return self.ids   # done meanwhile by whoever held the lock
+            return await self._find_installed()
+
+    async def _find_installed(self):
         found = {}
         jobs = [(tid, app["package"]) for app in apps.APPS for tid in (apps.TIZEN.get(app["id"]) or {}).get("ids", [])]
+        # apps known only by their Tizen id (the German ones in apps.py)
+        jobs += [(app["package"], app["package"]) for app in apps.APPS
+                 if app["id"] not in apps.TIZEN and TIZEN_ID.match(app["package"])]
         jobs.append((self.app_id, HOME_PACKAGE))
-        results = await asyncio.gather(*(self._app_state(tid) for tid, _ in jobs))
-        for (tid, pkg), res in zip(jobs, results):
+        for tid, pkg in jobs:   # one at a time (_get_json); once an app is found its other ids are skipped
+            if pkg in found.values():
+                continue
+            res = await self._app_state(tid)
             if res and res.get("id"):
                 found[tid] = pkg
         if found:
