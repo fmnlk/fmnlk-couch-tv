@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import time
+import uuid
 from collections.abc import MutableMapping
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -897,6 +898,9 @@ async def h_ask(request):
 async def h_recs(request):
     who = store.norm_who(request.query.get("who"))
     picks, updated = await claude.cached_recs(who)
+    # the app each pick plays in, for the TV home's tip card (its logo and name)
+    picks = [p | {"app": {"package": a["package"], "name": a["name"]}} if (a := apps.BY_ID.get(p.get("service"))) else p
+             for p in picks]
     return web.json_response({"ok": True, "updated": updated,
                               "continue": store.continue_watching(who), "picks": picks})
 
@@ -1213,7 +1217,8 @@ def clean_settings(s):
             if isinstance(ph.get("file"), str) and _PHOTO_FILE.fullmatch(ph["file"]):
                 photos.append({"id": ph["id"], "file": ph["file"]})
             elif isinstance(ph.get("url"), str) and re.match(r"https?://", ph["url"]) and len(ph["url"]) <= 2000:
-                photos.append({"id": ph["id"], "url": ph["url"]})
+                # "bridge": a photo sent from the phone, served by this bridge (only there while it runs)
+                photos.append({"id": ph["id"], "url": ph["url"], **({"bridge": True} if ph.get("bridge") is True else {})})
         out["photos"] = photos
     if isinstance(s.get("hidden_apps"), list):
         out["hidden_apps"] = [x for x in dict.fromkeys(s["hidden_apps"]) if isinstance(x, str) and _PACKAGE.fullmatch(x)][:200]
@@ -1238,6 +1243,104 @@ async def h_settings_set(request):
     store._write(_settings_path(), {"settings": cleaned, "updated": updated})
     record_action(request, "settings", {"keys": sorted(cleaned)}, True)
     return ok(settings=cleaned, updated=updated)
+
+
+# ---------- backgrounds sent from the phone ----------
+# The phone sends a photo; it is made 1920x1080 without cutting anything (a 4:3 or portrait photo
+# fills the height, a blurred copy of it fills the sides), kept in data/photos/ and added to this
+# TV's Home settings as one of "Your photos". The TV loads it from here, so it shows while the
+# bridge runs. Needs Pillow.
+PHOTOS_DIR = os.path.join(store.DATA, "photos")
+PHOTO_MAX = 30 * 1024 * 1024
+
+
+def _tv_frame(raw):
+    from io import BytesIO
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+    W, H = 1920, 1080
+    img = ImageOps.exif_transpose(Image.open(BytesIO(raw))).convert("RGB")
+    w, h = img.size
+    if w * H >= h * W:   # as wide as the TV or wider: fit the width, centred
+        out = ImageOps.fit(img, (W, H), Image.LANCZOS)
+    else:
+        fw = round(w * H / h)
+        front = img.resize((fw, H), Image.LANCZOS)
+        out = ImageOps.fit(img, (W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(48))
+        out = ImageEnhance.Brightness(out).enhance(0.62)
+        feather = min(90, (W - fw) // 2)
+        mask = Image.new("L", (fw, H), 255)
+        d = ImageDraw.Draw(mask)
+        for i in range(feather):   # fade the photo's edges into the blurred sides
+            d.line([(i, 0), (i, H)], fill=round(255 * i / feather))
+            d.line([(fw - 1 - i, 0), (fw - 1 - i, H)], fill=round(255 * i / feather))
+        out.paste(front, ((W - fw) // 2, 0), mask)
+    buf = BytesIO()
+    out.save(buf, "JPEG", quality=86)   # a fresh image: no EXIF or location comes along
+    return buf.getvalue()
+
+
+def _bridge_base(request):
+    return f"http://{request.host}"
+
+
+async def h_photos_get(request):
+    photos = [p for p in home_settings()["settings"].get("photos") or [] if p.get("bridge")]
+    return ok(photos=photos)
+
+
+async def h_photos_add(request):
+    raw = await request.read()
+    if not raw:
+        raise ApiError(400, "send the photo as the request body")
+    if len(raw) > PHOTO_MAX:
+        raise ApiError(413, "that photo is too big")
+    try:
+        jpg = await asyncio.get_running_loop().run_in_executor(None, _tv_frame, raw)
+    except ImportError:
+        raise ApiError(503, "the bridge needs Pillow for photos: .venv/bin/pip install Pillow")
+    except Exception:
+        raise ApiError(400, "that file is not a photo the bridge can read (JPEG, PNG or WebP)")
+    cur = home_settings()
+    s = dict(cur["settings"])
+    photos = list(s.get("photos") or [])
+    if len(photos) >= 20:
+        raise ApiError(409, "there are 20 photos already: remove one first")
+    pid = uuid.uuid4().hex[:12]
+    os.makedirs(PHOTOS_DIR, exist_ok=True)
+    with open(os.path.join(PHOTOS_DIR, pid + ".jpg"), "wb") as f:
+        f.write(jpg)
+    photo = {"id": pid, "url": f"{_bridge_base(request)}/photos/{pid}.jpg", "bridge": True}
+    s["photos"] = photos + [photo]
+    cleaned = clean_settings(s)
+    store._write(_settings_path(), {"settings": cleaned, "updated": now_iso()})
+    record_action(request, "photo", {"id": pid}, True)
+    return ok(photo=photo, photos=[p for p in cleaned.get("photos", []) if p.get("bridge")])
+
+
+async def h_photos_remove(request):
+    data = await body(request)
+    pid = data.get("id")
+    if not isinstance(pid, str) or not re.fullmatch(r"[0-9a-f]{12}", pid):
+        raise ApiError(400, "id is required")
+    s = dict(home_settings()["settings"])
+    s["photos"] = [p for p in s.get("photos") or [] if p.get("id") != pid]
+    cleaned = clean_settings(s)
+    store._write(_settings_path(), {"settings": cleaned, "updated": now_iso()})
+    try:
+        os.remove(os.path.join(PHOTOS_DIR, pid + ".jpg"))
+    except FileNotFoundError:
+        pass
+    return ok(photos=[p for p in cleaned.get("photos", []) if p.get("bridge")])
+
+
+async def h_photo_file(request):
+    name = request.match_info["name"]
+    if not re.fullmatch(r"[0-9a-f]{12}\.jpg", name):
+        raise web.HTTPNotFound()
+    path = os.path.join(PHOTOS_DIR, name)
+    if not os.path.exists(path):
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Cache-Control": "max-age=31536000, immutable"})
 
 
 async def h_sleep_get(request):
@@ -1895,7 +1998,7 @@ async def h_tvs(request):
 
 # ---------- app ----------
 def make_app():
-    app = web.Application(middlewares=[middleware])
+    app = web.Application(middlewares=[middleware], client_max_size=PHOTO_MAX + 1024 * 1024)
     r = app.router
     r.add_get("/api/health", h_health)
     r.add_get("/api/tvs", h_tvs)
@@ -1927,6 +2030,10 @@ def make_app():
     r.add_get("/api/app-order", h_app_order_get)
     r.add_post("/api/app-order", h_app_order_set)
     r.add_get("/api/settings", h_settings_get)
+    r.add_get("/api/photos", h_photos_get)
+    r.add_post("/api/photos", h_photos_add)
+    r.add_post("/api/photos/remove", h_photos_remove)
+    r.add_get("/photos/{name}", h_photo_file)
     r.add_post("/api/settings", h_settings_set)
     r.add_get("/api/continue", h_continue)
     r.add_post("/api/continue/open", h_continue_open)

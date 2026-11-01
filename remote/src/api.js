@@ -65,7 +65,24 @@ export const api = {
   people: () => call('GET', '/api/people'),
   savePeople: (people) => call('POST', '/api/people', { people }),
   settings: () => call('GET', '/api/settings'),   // the TV home's Home settings (its language)
+  photos: () => call('GET', '/api/photos'),
+  removePhoto: (id) => call('POST', '/api/photos/remove', { id }),
+  addPhoto: (file) => upload(file),
 };
+
+// A background photo, sent as it is (the bridge makes it 1920x1080). Big phone photos take a while.
+async function upload(file) {
+  let res;
+  try {
+    res = await fetch(withTv('/api/photos'), { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
+  } catch {
+    throw new ApiError('Can’t reach the bridge', 0);
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* non-JSON */ }
+  if (!res.ok || !data || data.ok === false) throw new ApiError(data?.error || 'Something went wrong', res.status);
+  return data;
+}
 
 // Live TV state: server-sent events, with a slow poll as the fallback when the stream drops.
 export function subscribeNow(onNow, onReach) {

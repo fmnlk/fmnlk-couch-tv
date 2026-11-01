@@ -491,3 +491,10 @@ main.single { display: flex; flex-direction: column; padding-left: var(--sa-l); 
 .kb-open .ask-sheet .replies { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -4px; }
 .kb-open .ask-sheet .replies::-webkit-scrollbar { display: none; }
 .kb-open .ask-sheet .replies .reply-chip { flex: none; white-space: nowrap; }
+
+/* Backgrounds sheet: the phone's photos on the TV home */
+.bg-open { width: 100%; margin-top: 10px; justify-content: center; }
+.bg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 14px 0 6px; }
+.bg-tile { position: relative; border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 9; }
+.bg-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bg-tile .person-remove { position: absolute; top: 6px; right: 6px; }

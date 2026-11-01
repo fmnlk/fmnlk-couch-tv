@@ -71,6 +71,25 @@ def band(img, top):
     return img.resize((W, H), Image.LANCZOS)
 
 
+def whole(img):
+    """All of the photo, nothing cut: it fills the height, and a blurred, darker copy of it fills
+    the sides, faded into the photo, so a 4:3 or portrait photo does not look zoomed in on a TV."""
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    w, h = img.size
+    if w * H >= h * W:   # already as wide as 16:9: nothing to fill
+        return band(img, 0.5)
+    fw = round(w * H / h)
+    front = img.resize((fw, H), Image.LANCZOS)
+    back = ImageOps.fit(img, (W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(48))
+    back = ImageEnhance.Brightness(back).enhance(0.62)
+    x = (W - fw) // 2
+    feather = min(90, x)
+    ramp = np.clip(np.minimum(np.arange(fw), np.arange(fw)[::-1]) / max(feather, 1), 0, 1)
+    mask = Image.fromarray((np.tile(ramp, (H, 1)) * 255).astype(np.uint8))
+    back.paste(front, (x, 0), mask)
+    return back
+
+
 def clean(img):
     """The pixels only: a fresh image, so no EXIF, GPS, ICC or comment can ride along."""
     return Image.fromarray(np.array(img))
@@ -261,6 +280,7 @@ def main():
     ap = argparse.ArgumentParser(description="Make your own home scene (docs/MAKE-A-SCENE.md).")
     ap.add_argument("photo"); ap.add_argument("id")
     ap.add_argument("--top", type=float, default=0.1, help="where the 16:9 band starts in a taller photo, as a share of its height (0 = the top)")
+    ap.add_argument("--whole", action="store_true", help="keep all of the photo (4:3, portrait): the sides are filled with a blurred copy instead of cutting a band")
     ap.add_argument("--out", default=OUT, help="where the files go (default tv-home/web/backgrounds/mine)")
     ap.add_argument("--preview", nargs="?", const=os.path.join(ROOT, "build", "scenes"), help="also write DIR/ID-check.jpg, the cut-out over magenta (default build/scenes)")
     ap.add_argument("--bright", type=float, default=1.3, help="how much brighter the clock's frosted fill is than the photo")
@@ -290,7 +310,7 @@ def main():
     src = Image.open(o.photo)
     sw, sh = ImageOps.exif_transpose(src).size
     PHOTO_ASPECT = sw / sh
-    img = clean(band(src, o.top))
+    img = clean(whole(src) if o.whole else band(src, o.top))
     os.makedirs(o.out, exist_ok=True)
     name = os.path.join(o.out, "scene-" + o.id)
 

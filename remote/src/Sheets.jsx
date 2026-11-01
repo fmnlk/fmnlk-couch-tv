@@ -383,7 +383,61 @@ export function PeopleSheet({ open, onClose, onSaved }) {
   );
 }
 
-export const MoreSheet = forwardRef(function MoreSheet({ open, onClose, sleepEnds, onSleep, onKey, onText, sleepError, tvs, tvId, onTv, picture, pictureInfo, onPicture, onArrange, onPeople }, ref) {
+// Backgrounds: photos from this phone become scenes on the TV home ("Your photos" in Home settings).
+export function BackgroundsSheet({ open, onClose }) {
+  const [photos, setPhotos] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(0);
+  const pick = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setPhotos(null); setMsg('');
+    api.photos().then((d) => setPhotos(d.photos || [])).catch((e) => { setPhotos([]); setMsg(e.message); });
+  }, [open]);
+
+  const add = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    tick();
+    let added = 0;
+    for (const f of files) {
+      setBusy(files.length - added);
+      try { const d = await api.addPhoto(f); setPhotos(d.photos); added += 1; } catch (err) { setMsg(err.message); break; }
+    }
+    setBusy(0);
+    if (added) setMsg(added === 1 ? t('photo_added') : t('photos_added', { n: added }));
+  };
+  const remove = (p) => {
+    tick();
+    api.removePhoto(p.id).then((d) => { setPhotos(d.photos); setMsg(t('photo_removed')); }).catch((e) => setMsg(e.message));
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title={t('backgrounds')} className="arrange-sheet bg-sheet">
+      <p className="note arrange-lede">{t('backgrounds_lede')}</p>
+      <input ref={pick} type="file" accept="image/*" multiple hidden onChange={add} />
+      <button className="pill glass arrange-open" disabled={busy > 0} onClick={() => pick.current?.click()}>
+        <Ic.Plus size={18} /> {busy ? t('uploading', { n: busy }) : t('add_photos')}
+      </button>
+      {photos === null && <p className="note">{t('loading')}</p>}
+      {photos && photos.length === 0 && <p className="note">{t('backgrounds_none')}</p>}
+      <div className="bg-grid">
+        {(photos || []).map((p) => (
+          <div key={p.id} className="bg-tile glass">
+            <img src={p.url.replace(/^https?:\/\/[^/]+/, '')} alt="" loading="lazy" />
+            <button className="person-remove" aria-label={t('remove_photo')} onClick={() => remove(p)}><Ic.Close size={18} /></button>
+          </div>
+        ))}
+      </div>
+      <p className="note">{t('backgrounds_note')}</p>
+      {msg && <p className="note arrange-msg" role="status">{msg}</p>}
+    </Sheet>
+  );
+}
+
+export const MoreSheet = forwardRef(function MoreSheet({ open, onClose, sleepEnds, onSleep, onKey, onText, sleepError, tvs, tvId, onTv, picture, pictureInfo, onPicture, onArrange, onPeople, onBackgrounds }, ref) {
   const [typed, setTyped] = useState('');
   const sheetEl = useRef(null);
   const setRefs = (el) => { sheetEl.current = el; if (typeof ref === 'function') ref(el); else if (ref) ref.current = el; };
@@ -448,6 +502,9 @@ export const MoreSheet = forwardRef(function MoreSheet({ open, onClose, sleepEnd
         <button className="pill glass arrange-open" onClick={() => { tick(); onArrange(); }}><Ic.Grid size={18} /> {t('arrange_apps')}</button>
         <button className="pill glass arrange-open" onClick={() => { tick(); onPeople(); }}><Ic.People size={18} /> {t('people')}</button>
       </div>
+      {onBackgrounds && (
+        <button className="pill glass arrange-open bg-open" onClick={() => { tick(); onBackgrounds(); }}><Ic.Sparkle size={18} /> {t('backgrounds')}</button>
+      )}
 
       {/* this phone's language: "Same as the TV" follows the TV home's Home settings */}
       <section className="more-block">

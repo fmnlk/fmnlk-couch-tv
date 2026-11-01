@@ -263,6 +263,12 @@ def _home(h):
     # two people: the head icon and its list instead of the pill switch
     if h.get("people_menu") is True:
         out["people_menu"] = True
+    # "Good evening, <name>" above the date
+    if h.get("greeting") is True:
+        out["greeting"] = True
+    # a soft click on the remote's arrows and OK
+    if h.get("sounds") is True:
+        out["sounds"] = True
     return out
 
 

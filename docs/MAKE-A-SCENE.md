@@ -68,6 +68,10 @@ Ask for 16:9 at about 2K. Look at the result before going on, and make it again 
 .venv/bin/python tv-home/tools/make-scene.py photo.jpg beach
 ```
 
+A 4:3 or portrait photo (a selfie, say) looks zoomed in once it is cut to 16:9. `--whole` keeps
+all of it instead: the photo fills the height and a blurred, darker copy of it fills the sides.
+Photos sent from the phone remote (TV, Backgrounds) are made the same way.
+
 `beach` is the scene's id: lowercase letters and digits, up to 24, not a built-in scene's name. It
 writes `scene-beach.jpg` and `scene-beach-glass.jpg`, and prints an entry to paste into
 `config.json`.

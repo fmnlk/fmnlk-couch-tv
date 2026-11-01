@@ -119,7 +119,7 @@
   }
 
   var $ = function (id) { return document.getElementById(id); };
-  var data = { shows: [], showsBy: {}, apps: [], screens: [], bridge: null };
+  var data = { shows: [], showsBy: {}, picksBy: {}, apps: [], screens: [], bridge: null };
   // No Watch Next to read (a Samsung): the shelf also shows the apps each person opened last on this
   // TV, kept here per person (tvhome.recent.<id>), after whatever the bridge has to keep watching.
   var RECENT = !!(TV && !TV.watchNext);
@@ -315,6 +315,14 @@
 
   // Open-Meteo gives Celsius; Fahrenheit is worked out here when Home settings asks for it.
   function tempText(c) { return WX_F ? Math.round(c * 9 / 5 + 32) + "°F" : c + "°"; }
+  // home.greeting: "Good evening, <whoever is watching>" just above the date, in the date's own
+  // colour, shadow and alignment, so it sits right on every scene
+  function greeting(h) {
+    if (!NIGHT || HOME.greeting !== true) return "";
+    var k = h >= 5 && h < 11 ? "greet_morning" : h >= 11 && h < 18 ? "greet_day" : h >= 18 && h < 22 ? "greet_evening" : "greet_night";
+    var p = peopleCount() ? PEOPLE[whoIndex()] : null;
+    return '<span class="greet">' + esc(t(k) + (p ? ", " + p.name : "")) + "</span>";
+  }
   function wxText(w) { var k = WMO_KEY[w.code]; return k ? t(k) : (w.text || ""); }
 
   function clock() {
@@ -327,7 +335,7 @@
     day = day.charAt(0).toUpperCase() + day.slice(1);   // "lunes 27 de octubre" starts a line on screen
     var w = NIGHT && WX_SHOW && data.weather && data.weather.temp != null ? data.weather : null;
     $("date").innerHTML = '<span class="dline">' + esc(day) + (w ? '<span class="wx">' + wxIcon(w) + esc(tempText(w.temp)) +
-      '<span class="ww"> ' + esc(wxText(w)) + "</span></span>" : "") + "</span>";
+      '<span class="ww"> ' + esc(wxText(w)) + "</span></span>" : "") + "</span>" + greeting(h);
     fitDate();
     document.body.classList.toggle("night", h >= 21 || h < 6);
     if (NIGHT) glassClock(hm);
@@ -396,7 +404,8 @@
   // no glass copy: the clock's fill is the photo itself, frosted in app.css (.s-own).
   function photoSrc(p) { return p.file ? "http://tvos.invalid/photo/" + encodeURIComponent(p.file) : p.url; }
   function ownScenes() {
-    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url); })
+    // photos sent from the phone live on the bridge: with the computer off they would be black
+    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url) && !(OFFLINE && p.bridge); })
       .map(function (p, i) { return { id: "p-" + p.id, src: photoSrc(p), own: true, n: i + 1, fg: false, glass: false }; });
   }
   function sceneById(id) { return SCENE_LIB.concat(ownScenes()).filter(function (s) { return s.id === id; })[0] || null; }
@@ -792,6 +801,7 @@
     try { localStorage.setItem("tvhome.who", who); } catch (e) {}
     if (!NOBODY) api("POST", "/api/who", { who: who }).catch(function () {});
     renderShelf();
+    if (HOME.greeting === true) clock();
   }
   // The order of the names: kept by the bridge (the phone's People sheet uses the same list), or on
   // this TV when there is no bridge. "pending" means the bridge has not heard about it yet.
@@ -811,7 +821,7 @@
   function renderShelf() {
     var track = $("shelf");
     data.shows = data.showsBy[who] || [];
-    var onlyRecent = RECENT && !data.shows.some(function (it) { return !it.recent; });
+    var onlyRecent = RECENT && !data.shows.some(function (it) { return !it.recent && !it.pick; });
     $("shelf-title").textContent = t(onlyRecent ? "recently_opened" : "keep_watching");
     // recently opened apps: the row and the switcher stay, so each person can see their own
     var anyone = RECENT || PEOPLE.some(function (p) { return (data.showsBy[p.id] || []).length; });
@@ -832,6 +842,7 @@
       data.shows = data.shows.slice(0, 3);
       track.innerHTML = data.shows.map(function (it) {
         if (it.recent) return recentCard(it);
+        if (it.pick) return pickCard(it);
         var art = it.backdrop || it.poster, pkg = it.app && it.app.package;
         var ep = it.season && it.episode ? "S" + it.season + " E" + it.episode : (it.episode_title || "");
         return '<div class="tile ncard">' +
@@ -864,11 +875,14 @@
       return { recent: true, id: r.p, title: by[r.p].name, at: r.at, app: { package: r.p, name: by[r.p].name } };
     });
   }
-  // the bridge's shows first, then the apps opened lately that are not already there
+  // the bridge's shows first, then one of its picks as a tip, then the apps opened lately that are
+  // not already there
   function withRecent(id, items) {
-    var shows = items.filter(function (it) { return !it.recent; });
+    var shows = items.filter(function (it) { return !it.recent && !it.pick; });
     var have = shows.map(function (it) { return it.app && it.app.package; });
-    return shows.concat(recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
+    var p = (data.picksBy[id] || []).filter(function (x) { return !shows.some(function (s) { return s.title === x.title; }); })[0];
+    var tip = p ? [{ pick: true, title: p.title, type: p.type, service: p.service, backdrop: p.backdrop, poster: p.poster, app: p.app }] : [];
+    return shows.concat(tip, recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
   }
   function noteRecent(pkg) {
     var list = (kept(recentKey()) || []).filter(function (r) { return r && r.p !== pkg; });
@@ -881,6 +895,13 @@
     var d = new Date(at), loc = window.I18N ? window.I18N.locale() : "en-AU";
     var time = d.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit", hour12: !CLOCK24 });
     return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString(loc, { weekday: "long" }) + " " + time;
+  }
+  function pickCard(it) {
+    var art = it.backdrop || it.poster, icon = iconUrl(it.app.package);
+    return '<div class="tile ncard pick">' +
+      (art ? '<img class="thumb" src="' + esc(art) + '" alt="" decoding="async">' : '<span class="thumb none"></span>') +
+      '<div class="t"><div class="nap">' + (icon ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : "") +
+      esc(t("tip") + " · " + it.app.name) + "</div><b>" + esc(it.title) + "</b></div></div>";
   }
   function recentCard(it) {
     var icon = iconUrl(it.app.package);
@@ -1347,6 +1368,12 @@
       var it = data.shows[s];
       if (!it) return;
       if (it.recent) { opened(it.app.package); if (TV) TV.launch(it.app.package); return; }
+      if (it.pick) {
+        status(t("opening_in", { title: it.title, app: it.app.name }), true);
+        api("POST", "/api/play", { title: it.title, service: it.service, who: NOBODY ? "both" : who }, 60000)
+          .then(function (res) { status(res.note || ""); }, function (e) { status(e.message); });
+        return;
+      }
       status(it.app ? t("opening_in", { title: it.title, app: it.app.name }) : t("opening", { title: it.title }), true);
       if (it.wn && TV && TV.openWatchNext) {
         if (!TV.openWatchNext(String(it.id)) && it.app) TV.launch(it.app.package);
@@ -2266,17 +2293,42 @@
   // and, later, the release. One press is one action: a pick-up never also opens the app.
   var okDown = false, okHeld = false, okTimer = null;
   function okReset() { okDown = false; okHeld = false; clearTimeout(okTimer); }
+
+  // home.sounds: a soft click when the focus moves and a deeper one on OK, made with Web Audio (no
+  // sound files). Only when the focus really moved: at the end of a row it stays quiet.
+  var audio = null;
+  function click(kind) {
+    if (HOME.sounds !== true) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      var t0 = audio.currentTime, ok = kind === "ok";
+      var o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain();
+      o.type = "triangle";
+      o.frequency.setValueAtTime(ok ? 900 : 1700, t0);
+      o.frequency.exponentialRampToValueAtTime(ok ? 420 : 900, t0 + (ok ? 0.06 : 0.035));
+      f.type = "lowpass"; f.frequency.value = ok ? 2200 : 3200;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(ok ? 0.16 : 0.07, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + (ok ? 0.11 : 0.06));
+      o.connect(f); f.connect(g); g.connect(audio.destination);
+      o.start(t0); o.stop(t0 + 0.12);
+    } catch (e) {}
+  }
   document.addEventListener("keydown", function (e) {
     if (typingKey(e)) return;   // typing a place or a name: the keys belong to the text box
     if (isOk(e)) {
       e.preventDefault();
       if (e.repeat || okDown) return;   // a held key repeating: the timer is already running
       okDown = true; okHeld = false;
-      okTimer = setTimeout(function () { okHeld = true; if (!hold()) activate(); ensureFocus(); }, HOLD_MS);
+      okTimer = setTimeout(function () { okHeld = true; click("ok"); if (!hold()) activate(); ensureFocus(); }, HOLD_MS);
       return;
     }
     var arrow = arrowOf(e);
-    if (arrow) move(arrow[0], arrow[1]);
+    if (arrow) {
+      var was = document.querySelector(".focus");
+      move(arrow[0], arrow[1]);
+      if (document.querySelector(".focus") !== was) click("move");
+    }
     else if (isBack(e)) goHome();
     else if (isMenu(e)) { if (!e.repeat) hold(); }   // optional: many remotes have no Menu key
     else { ensureFocus(); return; }                   // anything else is not ours: Android gets it
@@ -2289,7 +2341,7 @@
     if (!okDown) return;
     var held = okHeld;
     okReset();
-    if (!held) activate();
+    if (!held) { click("ok"); activate(); }
     ensureFocus();
   });
   window.addEventListener("blur", okReset);
@@ -2376,6 +2428,14 @@
           return api("GET", "/api/continue?who=" + p.id, null, 9000).then(function (j) { data.showsBy[p.id] = (j.items || []).slice(0, 12); });
         }));
       }),
+      // the bridge's picks for each person: one shows as a tip in the shelf (RECENT, a Samsung)
+      RECENT ? people.then(function () {
+        return Promise.all(PEOPLE.map(function (p) {
+          return api("GET", "/api/recs?who=" + p.id, null, 9000).then(function (j) {
+            data.picksBy[p.id] = (j.picks || []).filter(function (x) { return x.playable !== false && x.app; });
+          }, function () {});
+        }));
+      }) : Promise.resolve(),
       api("GET", "/api/screens").then(function (j) { data.screens = j.screens || []; }),
       // whoever the phone remote or this TV last set as watching
       api("GET", "/api/who").then(function (j) {
