@@ -41,3 +41,6 @@ platform-tools/
 # Your own home scenes (tv-home/tools/make-scene.py writes them here), and the originals
 tv-home/web/backgrounds/mine/*
 !tv-home/web/backgrounds/mine/.gitkeep
+# profile photos (config.json people.photo)
+tv-home/web/people/*
+!tv-home/web/people/.gitkeep

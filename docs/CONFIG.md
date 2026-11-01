@@ -88,7 +88,11 @@ the names must match. Test it once from the phone (TV, Picture) before you rely 
 ```
 
 Any number, up to 12. `name` is needed; `id` is made from the name if you leave it out; `colour`
-(a hex colour) is optional, otherwise each person gets one from a fixed set.
+(a hex colour) is optional, otherwise each person gets one from a fixed set. `photo` is optional:
+a square JPEG or PNG in `tv-home/web/people/` (git ignores that folder), shown in the round head
+instead of the initial, for example `"photo": "fabian-cansu.jpg"`. About 256 by 256 pixels is
+plenty. It is part of the TV app, so rebuild the app after adding one (`samsung/build.py`, or
+`scripts/build-apk.sh` for the Google TV app).
 
 **Profiles inside the apps (option B).** When "put on X" opens Netflix, Stan, Disney+ or any app
 that stops on "Who's watching?", the bridge presses the profile of whoever is watching, opens the

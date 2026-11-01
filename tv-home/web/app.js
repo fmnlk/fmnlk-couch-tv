@@ -743,6 +743,8 @@
     return PALETTE[h % PALETTE.length];
   }
   function avatarHTML(p) {
+    // their photo (people.photo in config.json, in people/), on their colour while it loads
+    if (p.photo) return '<span class="avatar photo" style="background:' + esc(colourOf(p)) + " url('people/" + esc(encodeURIComponent(p.photo)) + "') center / cover no-repeat\"></span>";
     return '<span class="avatar" style="background:' + esc(colourOf(p)) + '">' + esc((p.name || "?").trim().charAt(0).toUpperCase()) + "</span>";
   }
   function whoIndex() { return Math.max(0, PEOPLE.map(function (p) { return p.id; }).indexOf(who)); }

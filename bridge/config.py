@@ -127,6 +127,9 @@ def clean_people(items):
         item = {"id": pid, "name": name}
         if isinstance(p.get("colour"), str) and re.fullmatch(r"#[0-9a-fA-F]{3,8}", p["colour"]):
             item["colour"] = p["colour"]
+        # A photo for the round head, a file in tv-home/web/people/ (git ignores it)
+        if isinstance(p.get("photo"), str) and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\.(jpe?g|png)", p["photo"], re.I):
+            item["photo"] = p["photo"]
         # Kids and guests are left out of the household's taste (what "everyone" picks are based on).
         for flag in ("kid", "guest"):
             if p.get(flag) is True:
