@@ -1797,6 +1797,8 @@
     var p = (ST.photos || []).filter(function (x) { return x.id === id; })[0];
     if (!p) return;
     if (p.file) try { if (TV && TV.removePhoto) TV.removePhoto(p.file); } catch (e) {}
+    // a photo sent from the phone is the bridge's to delete (it keeps those through settings saves)
+    if (p.bridge) api("POST", "/api/photos/remove", { id: p.id }).catch(function () {});
     ST.photos = ST.photos.filter(function (x) { return x.id !== id; });
     saveSettings();
   }

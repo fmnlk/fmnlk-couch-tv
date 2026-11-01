@@ -1239,6 +1239,12 @@ async def h_settings_set(request):
     if len(json.dumps(s)) > SETTINGS_MAX:
         raise ApiError(413, "settings are too big")
     cleaned = clean_settings(s)
+    # Photos sent from the phone are only removed through /api/photos/remove: a TV that has not
+    # heard about them yet must not drop them by sending back its older list.
+    known = {p["id"] for p in cleaned.get("photos", [])}
+    sent = [p for p in home_settings()["settings"].get("photos") or [] if p.get("bridge") and p["id"] not in known]
+    if sent:
+        cleaned["photos"] = (cleaned.get("photos", []) + sent)[:20]
     updated = now_iso()
     store._write(_settings_path(), {"settings": cleaned, "updated": updated})
     record_action(request, "settings", {"keys": sorted(cleaned)}, True)
