@@ -2304,10 +2304,10 @@
   var okDown = false, okHeld = false, okTimer = null;
   function okReset() { okDown = false; okHeld = false; clearTimeout(okTimer); }
 
-  // home.sounds: a short, soft tick when the focus moves and a fuller one on OK, in the manner of
-  // tvOS: a few milliseconds of filtered noise with a fast fade, not a beep. Web Audio, no files.
-  // Only when the focus really moved: at the end of a row it stays quiet.
-  var audio = null, ticks = {};
+  // home.sounds: a short, soft tick when the focus moves, in the manner of tvOS: a few
+  // milliseconds of filtered noise with a fast fade, not a beep. Web Audio, no files. Only when the
+  // focus really moved: at the end of a row it stays quiet. OK makes no sound.
+  var audio = null, tick = null;
   function tickBuffer(ms, decay) {
     var sr = audio.sampleRate, n = Math.floor(sr * ms / 1000), b = audio.createBuffer(1, n, sr), d = b.getChannelData(0), seed = 7;
     for (var i = 0; i < n; i++) {
@@ -2316,24 +2316,17 @@
     }
     return b;
   }
-  function click(kind) {
+  function click() {
     if (HOME.sounds !== true) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      var ok = kind === "ok", t0 = audio.currentTime;
-      ticks[kind] = ticks[kind] || tickBuffer(ok ? 40 : 25, ok ? 0.006 : 0.0028);
+      tick = tick || tickBuffer(25, 0.0028);
       var src = audio.createBufferSource(), bp = audio.createBiquadFilter(), g = audio.createGain();
-      src.buffer = ticks[kind];
-      bp.type = "bandpass"; bp.frequency.value = ok ? 2400 : 3600; bp.Q.value = ok ? 0.9 : 1.4;
-      g.gain.value = ok ? 0.55 : 0.32;
+      src.buffer = tick;
+      bp.type = "bandpass"; bp.frequency.value = 3600; bp.Q.value = 1.4;
+      g.gain.value = 0.32;
       src.connect(bp); bp.connect(g); g.connect(audio.destination);
-      src.start(t0);
-      if (ok) {   // OK has a little body under the tick
-        var o = audio.createOscillator(), og = audio.createGain();
-        o.type = "sine"; o.frequency.setValueAtTime(520, t0); o.frequency.exponentialRampToValueAtTime(260, t0 + 0.05);
-        og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.08, t0 + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
-        o.connect(og); og.connect(audio.destination); o.start(t0); o.stop(t0 + 0.08);
-      }
+      src.start(audio.currentTime);
     } catch (e) {}
   }
   document.addEventListener("keydown", function (e) {
@@ -2342,14 +2335,14 @@
       e.preventDefault();
       if (e.repeat || okDown) return;   // a held key repeating: the timer is already running
       okDown = true; okHeld = false;
-      okTimer = setTimeout(function () { okHeld = true; click("ok"); if (!hold()) activate(); ensureFocus(); }, HOLD_MS);
+      okTimer = setTimeout(function () { okHeld = true; if (!hold()) activate(); ensureFocus(); }, HOLD_MS);
       return;
     }
     var arrow = arrowOf(e);
     if (arrow) {
       var was = document.querySelector(".focus");
       move(arrow[0], arrow[1]);
-      if (document.querySelector(".focus") !== was) click("move");
+      if (document.querySelector(".focus") !== was) click();
     }
     else if (isBack(e)) goHome();
     else if (isMenu(e)) { if (!e.repeat) hold(); }   // optional: many remotes have no Menu key
@@ -2363,7 +2356,7 @@
     if (!okDown) return;
     var held = okHeld;
     okReset();
-    if (!held) { click("ok"); activate(); }
+    if (!held) activate();
     ensureFocus();
   });
   window.addEventListener("blur", okReset);

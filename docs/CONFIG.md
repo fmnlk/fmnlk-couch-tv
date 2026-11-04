@@ -159,7 +159,7 @@ Home settings saves to the same `bridge/data/people.json` the phone uses.
 | `updates` [none: the TV asks once] | The answer to "tell you when a new couch-tv version is out?", asked at setup: `notify` (the TV home looks on GitHub once a week and puts a dot on the gear tile) or `manual` (nothing by itself; Home settings, Updates, Check for updates now). Used only until the TV has an answer; after that the switch in Home settings, Updates wins. Option C has no updates. |
 | `people_menu` [false] | `true`: with two people, the round head icon and its list (as for three or more) instead of the pill switch, with the name beside it. |
 | `greeting` [false] | `true`: "Good evening, <name>" just above the date, in the date's colour and alignment on every scene. |
-| `sounds` [false] | `true`: a soft click when the focus moves and a deeper one on OK (Web Audio, no sound files). |
+| `sounds` [false] | `true`: a soft tick when the focus moves (Web Audio, no sound files). |
 | `shuffle` [false] | `true`: the scenes and photos take turns in a new order every time the home starts. |
 | `dock_size` [10] | How many apps sit in the Night dock before Settings and More apps. 1 to 10. Everything else is behind More apps. The phone's Arrange apps keeps to the same number. |
 | `language` [the TV's own language if the home speaks it, else `en`] | The TV home's language until someone picks one in Home settings: `en` (English), `es` (Spanish), `es-MX` (Mexican Spanish), `it` (Italian) or `de` (German, TV home only). The phone remote has its own choice, "Same as the TV" by default. |
