@@ -161,6 +161,7 @@ Home settings saves to the same `bridge/data/people.json` the phone uses.
 | `greeting` [false] | `true`: "Good evening, <name>" just above the date, in the date's colour and alignment on every scene. |
 | `sounds` [false] | `true`: a soft tick when the focus moves (Web Audio, no sound files). |
 | `shuffle` [false] | `true`: the scenes and photos take turns in a new order every time the home starts. |
+| `computer_notice` [true] | `false`: no "the computer is off" note on the TV home when the bridge does not answer, for a computer that is only on some of the time. |
 | `dock_size` [10] | How many apps sit in the Night dock before Settings and More apps. 1 to 10. Everything else is behind More apps. The phone's Arrange apps keeps to the same number. |
 | `language` [the TV's own language if the home speaks it, else `en`] | The TV home's language until someone picks one in Home settings: `en` (English), `es` (Spanish), `es-MX` (Mexican Spanish), `it` (Italian) or `de` (German, TV home only). The phone remote has its own choice, "Same as the TV" by default. |
 

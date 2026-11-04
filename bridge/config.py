@@ -272,6 +272,9 @@ def _home(h):
     # a new scene order, and first picture, every time the home starts
     if h.get("shuffle") is True:
         out["shuffle"] = True
+    # false: no "the computer is off" note on the TV home when the bridge does not answer
+    if h.get("computer_notice") is False:
+        out["computer_notice"] = False
     return out
 
 

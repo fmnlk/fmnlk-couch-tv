@@ -200,6 +200,9 @@
     setPeople(localPeopleOrder(people, OFFLINE));
     newApps = kept("tvhome.apps.new") || [];
   }
+  // "The computer is off" in the corner: not with no bridge at all, nor with home.computer_notice
+  // false (a household that knows the computer is only on some of the time)
+  function computerNote() { return !ALONE && HOME.computer_notice !== false; }
   function lookSetting() { return ST.look || kept("tvhome.look") || HOME.look || "night"; }
   // no clock in Home settings or config.json: the one usual for the language (24 hour in Italian)
   function clock24() { return (ST.clock || HOME.clock || (window.I18N ? window.I18N.clock() : "12h")) === "24h"; }
@@ -250,7 +253,7 @@
   function status(text, sticky) {
     clearTimeout(statusTimer);
     $("status").textContent = text || "";
-    if (text && !sticky) statusTimer = setTimeout(function () { status(data.bridge === false && !ALONE ? t("computer_quiet") : "", true); }, 6000);
+    if (text && !sticky) statusTimer = setTimeout(function () { status(data.bridge === false && computerNote() ? t("computer_quiet") : "", true); }, 6000);
   }
 
   function iconUrl(pkg) {
@@ -2432,7 +2435,7 @@
         PEOPLE.forEach(function (p) { data.showsBy[p.id] = recentFor(p.id); });
       }
       detectNew();
-      status(ALONE ? "" : t("computer_off"), true);
+      status(computerNote() ? t("computer_off") : "", true);
       render();
       return Promise.resolve();
     }
@@ -2477,7 +2480,7 @@
         }
         reportApps();
         detectNew();
-        status(data.bridge ? "" : t("computer_quiet"), true);
+        status(data.bridge || !computerNote() ? "" : t("computer_quiet"), true);
         if (data.bridge) save();
         render();
         clearTimeout(retryTimer);
