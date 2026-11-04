@@ -269,6 +269,9 @@ def _home(h):
     # a soft click on the remote's arrows and OK
     if h.get("sounds") is True:
         out["sounds"] = True
+    # a new scene order, and first picture, every time the home starts
+    if h.get("shuffle") is True:
+        out["shuffle"] = True
     return out
 
 

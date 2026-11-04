@@ -188,6 +188,10 @@
     var st = sceneState();
     SCENES = st.order.filter(function (id) { return st.off.indexOf(id) < 0; }).map(sceneById).filter(Boolean);
     if (!SCENES.length) SCENES = [SCENE_LIB[0]];
+    // home.shuffle: a new order (and so a new first picture) every time the home starts
+    if (HOME.shuffle === true) for (var si = SCENES.length - 1; si > 0; si--) {
+      var sj = Math.floor(Math.random() * (si + 1)), sw = SCENES[si]; SCENES[si] = SCENES[sj]; SCENES[sj] = sw;
+    }
     SCENE_MS = Math.max(5, parseInt(ST.scene_seconds || HOME.scene_seconds, 10) || 20) * 1000;
     var people = CFG.people || [{ id: "person1", name: "Person 1" }, { id: "person2", name: "Person 2" }];
     // people added, renamed or removed in Home settings with no bridge to keep them
@@ -319,7 +323,7 @@
   // colour, shadow and alignment, so it sits right on every scene
   function greeting(h) {
     if (!NIGHT || HOME.greeting !== true) return "";
-    var k = h >= 5 && h < 11 ? "greet_morning" : h >= 11 && h < 18 ? "greet_day" : h >= 18 && h < 22 ? "greet_evening" : "greet_night";
+    var k = h >= 5 && h < 11 ? "greet_morning" : h >= 11 && h < 18 ? "greet_day" : h >= 18 ? "greet_evening" : "greet_night";
     var p = peopleCount() ? PEOPLE[whoIndex()] : null;
     return '<span class="greet">' + esc(t(k) + (p ? ", " + p.name : "")) + "</span>";
   }
@@ -822,7 +826,8 @@
     var track = $("shelf");
     data.shows = data.showsBy[who] || [];
     var onlyRecent = RECENT && !data.shows.some(function (it) { return !it.recent && !it.pick; });
-    $("shelf-title").textContent = t(onlyRecent ? "recently_opened" : "keep_watching");
+    var forYou = data.shows.length && data.shows[0].pick;
+    $("shelf-title").textContent = t(forYou ? "for_you" : onlyRecent ? "recently_opened" : "keep_watching");
     // recently opened apps: the row and the switcher stay, so each person can see their own
     var anyone = RECENT || PEOPLE.some(function (p) { return (data.showsBy[p.id] || []).length; });
     // nobody has anything on the go: no empty box, the photo has the space
@@ -875,14 +880,16 @@
       return { recent: true, id: r.p, title: by[r.p].name, at: r.at, app: { package: r.p, name: by[r.p].name } };
     });
   }
-  // the bridge's shows first, then one of its picks as a tip, then the apps opened lately that are
-  // not already there
+  // With the bridge: its picks for this person, "For you". Without them: what is on the go, then the
+  // apps opened lately that are not already there.
   function withRecent(id, items) {
+    var picks = (data.picksBy[id] || []).slice(0, 6).map(function (p) {
+      return { pick: true, title: p.title, type: p.type, year: p.year, service: p.service, backdrop: p.backdrop, poster: p.poster, app: p.app };
+    });
+    if (picks.length) return picks;
     var shows = items.filter(function (it) { return !it.recent && !it.pick; });
     var have = shows.map(function (it) { return it.app && it.app.package; });
-    var p = (data.picksBy[id] || []).filter(function (x) { return !shows.some(function (s) { return s.title === x.title; }); })[0];
-    var tip = p ? [{ pick: true, title: p.title, type: p.type, service: p.service, backdrop: p.backdrop, poster: p.poster, app: p.app }] : [];
-    return shows.concat(tip, recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
+    return shows.concat(recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
   }
   function noteRecent(pkg) {
     var list = (kept(recentKey()) || []).filter(function (r) { return r && r.p !== pkg; });
@@ -901,7 +908,8 @@
     return '<div class="tile ncard pick">' +
       (art ? '<img class="thumb" src="' + esc(art) + '" alt="" decoding="async">' : '<span class="thumb none"></span>') +
       '<div class="t"><div class="nap">' + (icon ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : "") +
-      esc(t("tip") + " · " + it.app.name) + "</div><b>" + esc(it.title) + "</b></div></div>";
+      esc(it.app.name) + "</div><b>" + esc(it.title) + "</b><i>" +
+      esc([t(it.type === "movie" ? "kind_movie" : "kind_tv"), it.year].filter(Boolean).join(" · ")) + "</i></div></div>";
   }
   function recentCard(it) {
     var icon = iconUrl(it.app.package);
@@ -2296,24 +2304,36 @@
   var okDown = false, okHeld = false, okTimer = null;
   function okReset() { okDown = false; okHeld = false; clearTimeout(okTimer); }
 
-  // home.sounds: a soft click when the focus moves and a deeper one on OK, made with Web Audio (no
-  // sound files). Only when the focus really moved: at the end of a row it stays quiet.
-  var audio = null;
+  // home.sounds: a short, soft tick when the focus moves and a fuller one on OK, in the manner of
+  // tvOS: a few milliseconds of filtered noise with a fast fade, not a beep. Web Audio, no files.
+  // Only when the focus really moved: at the end of a row it stays quiet.
+  var audio = null, ticks = {};
+  function tickBuffer(ms, decay) {
+    var sr = audio.sampleRate, n = Math.floor(sr * ms / 1000), b = audio.createBuffer(1, n, sr), d = b.getChannelData(0), seed = 7;
+    for (var i = 0; i < n; i++) {
+      seed = (seed * 16807) % 2147483647;   // the same noise every time, so every tick sounds alike
+      d[i] = (seed / 1073741823.5 - 1) * Math.exp(-i / (sr * decay));
+    }
+    return b;
+  }
   function click(kind) {
     if (HOME.sounds !== true) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      var t0 = audio.currentTime, ok = kind === "ok";
-      var o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain();
-      o.type = "triangle";
-      o.frequency.setValueAtTime(ok ? 900 : 1700, t0);
-      o.frequency.exponentialRampToValueAtTime(ok ? 420 : 900, t0 + (ok ? 0.06 : 0.035));
-      f.type = "lowpass"; f.frequency.value = ok ? 2200 : 3200;
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(ok ? 0.16 : 0.07, t0 + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + (ok ? 0.11 : 0.06));
-      o.connect(f); f.connect(g); g.connect(audio.destination);
-      o.start(t0); o.stop(t0 + 0.12);
+      var ok = kind === "ok", t0 = audio.currentTime;
+      ticks[kind] = ticks[kind] || tickBuffer(ok ? 40 : 25, ok ? 0.006 : 0.0028);
+      var src = audio.createBufferSource(), bp = audio.createBiquadFilter(), g = audio.createGain();
+      src.buffer = ticks[kind];
+      bp.type = "bandpass"; bp.frequency.value = ok ? 2400 : 3600; bp.Q.value = ok ? 0.9 : 1.4;
+      g.gain.value = ok ? 0.55 : 0.32;
+      src.connect(bp); bp.connect(g); g.connect(audio.destination);
+      src.start(t0);
+      if (ok) {   // OK has a little body under the tick
+        var o = audio.createOscillator(), og = audio.createGain();
+        o.type = "sine"; o.frequency.setValueAtTime(520, t0); o.frequency.exponentialRampToValueAtTime(260, t0 + 0.05);
+        og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.08, t0 + 0.003); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+        o.connect(og); og.connect(audio.destination); o.start(t0); o.stop(t0 + 0.08);
+      }
     } catch (e) {}
   }
   document.addEventListener("keydown", function (e) {
