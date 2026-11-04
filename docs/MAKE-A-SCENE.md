@@ -105,6 +105,7 @@ Add the scene to `home.my_scenes` in `config.json`:
 | `clock.weight` [600] | Only with `inter`: 100 (thin) to 900 (heavy). |
 | `date` ["above"] | The date and weather line: `above` the clock or `below` it. It lines up with the clock's side. |
 | `text` ["light"] | `light`: white date, bright glass. `dark`: dark date and a smoky glass, for a pale picture. |
+| `video` [false] | `true`: the scene is a video, `scene-<id>.mp4` in the same folder (H.264, no sound; 720p at about 1.6 Mbit/s plays smoothly on a 2020 Samsung), looping and going on where it left off. `scene-<id>.jpg` is its still and the glass is made from it as usual. |
 | `cutout` [false] | `true` only when step 6 made `scene-<id>-fg.webp`. The tool prints it when it did. |
 
 The page keeps the clock above Keep watching and the dock whatever the numbers say, and the date

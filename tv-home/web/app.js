@@ -397,7 +397,8 @@
       y = Math.max(0.12, Math.min(y, 0.62 - (inter ? 0.77 : 0.92) * size - (below ? 0.06 : 0)));
       // cutout: true only when make-scene.py made the cut-out (scene-<id>-fg.webp); without it the
       // clock is simply drawn over the photo
-      out.push({ id: m.id, photo: "mine/scene-" + m.id, fg: m.cutout === true, glass: true, mine: true, n: out.length + 1,
+      // video: true plays scene-<id>.mp4 (no sound, looping); the .jpg is its still and the glass
+      out.push({ id: m.id, photo: "mine/scene-" + m.id, fg: m.cutout === true, glass: true, mine: true, n: out.length + 1, video: m.video === true,
         name: typeof m.name === "string" ? m.name.slice(0, 40) : "",
         x: ["left", "right"].indexOf(c.x) >= 0 ? c.x : "centre", y: y, size: size,
         inter: inter, weight: Math.round(share(c.weight, 100, 900, 600) / 100) * 100,
@@ -444,7 +445,8 @@
     sceneEls = SCENES.map(function (s) {
       var el = document.createElement("div");
       el.className = "scene s-" + sceneClass(s);
-      el.innerHTML = '<img class="sbg" alt=""><div class="shade"></div><div class="gclock"></div>' +
+      el.innerHTML = (s.video ? '<video class="sbg" muted loop playsinline preload="auto"></video>' : '<img class="sbg" alt="">') +
+        '<div class="shade"></div><div class="gclock"></div>' +
         (s.water ? '<div class="gclock under"></div>' : "") + (s.fg ? '<img class="fg" alt="">' : "");
       if (s.mine) {   // your own scene: its clock from config.json (app.css, "your own scenes")
         el.className += " x-" + s.x + (s.inter ? " f-inter" : "") + (s.dark ? " t-dark" : "");
@@ -478,10 +480,17 @@
   }
 
   // draw a scene (load its pictures, place its clock) so it can fade in
+  // A video scene goes on where it left off, so the start of the clip is not seen every time.
+  var videoAt = {};
   function readyScene(i) {
     var s = SCENES[i], el = sceneEls[i];
     if (!el.classList.contains("ready")) {
-      el.querySelector(".sbg").src = s.src || "backgrounds/" + s.photo + ".jpg";
+      if (s.video) {
+        var v = el.querySelector(".sbg");
+        v.poster = "backgrounds/" + s.photo + ".jpg";
+        v.src = "backgrounds/" + s.photo + ".mp4";
+        v.onloadedmetadata = function () { if (videoAt[s.id]) try { v.currentTime = videoAt[s.id]; } catch (e) {} };
+      } else el.querySelector(".sbg").src = s.src || "backgrounds/" + s.photo + ".jpg";
       if (s.fg) el.querySelector(".fg").src = "backgrounds/" + s.photo + "-fg.webp";
       el.classList.add("ready");
     }
@@ -532,12 +541,25 @@
     }, 600);
     sceneEls[i].classList.add("on");
     if (prev !== i) sceneEls[prev].classList.remove("on");
+    playVideo(i);
     // after the fade, stop drawing the old one and get the next one ready
     setTimeout(function () {
       var next = nextFrom(scene);
-      sceneEls.forEach(function (el, k) { if (k !== scene && k !== next) el.classList.remove("ready"); });
+      sceneEls.forEach(function (el, k) { if (k !== scene && k !== next) { stopVideo(k); el.classList.remove("ready"); } });
       readyScene(next);
     }, 2000);
+  }
+
+  // Only the video on screen plays; one leaving keeps its place and gives its memory back.
+  function playVideo(i) {
+    var v = SCENES[i].video && sceneEls[i].querySelector("video");
+    if (v) try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  function stopVideo(k) {
+    var v = SCENES[k].video && sceneEls[k].querySelector("video");
+    if (!v || !v.getAttribute("src")) return;
+    videoAt[SCENES[k].id] = v.currentTime || 0;
+    try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
   }
 
   // Night: the date line sits centred above the clock, between the people switch and the quick
@@ -2492,7 +2514,7 @@
   // the native side calls these
   // Home on the remote also re-reads the lists, so an order arranged on the phone shows straight away
   window.tv = { back: goHome, home: function () { if (zone === "settings") closeSettings(); else goHome(); refresh(); },
-    resume: function () { okReset(); refresh(); if (!OFFLINE) refreshQuick(); refreshWeather(); },
+    resume: function () { okReset(); playVideo(scene); refresh(); if (!OFFLINE) refreshQuick(); refreshWeather(); },
     // the launcher's file picker has copied the chosen photos into its own storage (Home settings)
     photosAdded: function (names) { photosAdded(names); },
     // the launcher's updater has news (Updater.kt)
