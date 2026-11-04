@@ -276,6 +276,11 @@ body {
 .lite .scene .sbg, .lite .scene .fg, .lite .scene .gclock { filter: none !important; }
 .lite .s-night .shade { background-color: rgba(0, 0, 0, 0.14); }
 .lite .night .scene .shade { background-color: rgba(0, 0, 0, 0.28); }
+/* lite, and the focus: the focused tile's endless sway and sliding shine kept a 2020 TV redrawing
+   all the time, and shadows that animate are redrawn on every frame. Only movement is animated. */
+.lite .tile.focus .face, .lite .tile.focus .face::after, .lite .bg img.on { animation: none; }
+.lite .face { transition: none; }
+.lite .ncard, .lite .people.head { transition: transform 160ms ease-out; }
 
 /* glass, as on the lock screen */
 .theme-night .people, .theme-night .qbtn, .theme-night .grid, .theme-night .ncard {

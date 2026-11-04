@@ -122,7 +122,8 @@ class SamsungTV:
         # A 2020 GU82TU8079 answers the REST port one request at a time, about 2 s each, and lets
         # the rest time out (then stays busy with them for a minute). So every request waits its turn.
         self._rest_lock = asyncio.Lock()
-        self._ids_lock = asyncio.Lock()   # one look through the apps at a time (the watcher and a request)
+        self._ids_lock = asyncio.Lock()
+        self._full_look = 0.0             # when _read_visible last asked about every app   # one look through the apps at a time (the watcher and a request)
         self._vol = {}
         self._listeners = set()
         self._session = None
@@ -263,10 +264,23 @@ class SamsungTV:
             self.ids, self._ids_checked = found, time.time()
         return self.ids
 
-    async def _read_visible(self):
+    async def _read_visible(self, full=None):
+        """The Tizen id of the app on screen. Asks about the one seen last and couch-tv first and
+        stops at the first that is on screen; every other installed app only in a full look, at
+        most every 30 s. A TV that answers one request at a time, 1.5 s each, was otherwise kept
+        busy all the time (13 apps every few seconds), and felt slow."""
         ids = list(self.ids) or [self.app_id]
-        results = await asyncio.gather(*(self._app_state(t) for t in ids))
-        return next((t for t, r in zip(ids, results) if r and r.get("visible")), None)
+        first = [i for i in (self.visible, self.app_id) if i]
+        if full is None:
+            full = time.monotonic() - self._full_look > 30
+        order = list(dict.fromkeys(first + (ids if full else [])))
+        if full:
+            self._full_look = time.monotonic()
+        for t in order:
+            r = await self._app_state(t)
+            if r and r.get("visible"):
+                return t
+        return None
 
     @staticmethod
     def _soap(action, extra=""):
@@ -326,9 +340,9 @@ class SamsungTV:
                         self.visible = None   # Art Mode: no app on screen
                     elif self.power == "on":
                         # one request per installed app, so every other tick (the hook reads its own)
-                        if ticks % 2 == 0:
-                            self.visible = await self._read_visible()
                         if ticks % 3 == 0:
+                            self.visible = await self._read_visible()
+                        if ticks % 3 == 1:   # not on the same tick as the app look
                             await self._read_volume()
                     else:
                         self.visible = None
@@ -367,7 +381,7 @@ class SamsungTV:
             self._note("TV came on, left alone (a command is running)")
             return
         await asyncio.sleep(1.5)   # let the TV settle on whatever it opens by itself
-        front = await self._read_visible()
+        front = await self._read_visible(full=False)   # couch-tv, or the app it was in before: quick
         if front == self.app_id:
             self._note("TV came on, couch-tv already open")
             return

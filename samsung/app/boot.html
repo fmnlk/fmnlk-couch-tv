@@ -48,7 +48,7 @@
   else {
     var x = new XMLHttpRequest();
     x.open("GET", BRIDGE + "/tv/config.js" + (S.tv ? "?tv=" + encodeURIComponent(S.tv) : ""));
-    x.timeout = 4000;
+    x.timeout = 1500;   // a computer that is off: start alone soon, not after a long wait
     x.onload = function () {
       if (x.status === 200 && /COUCH_CONFIG/.test(x.responseText)) { store("couch.configjs", x.responseText); bridgeAnswer = true; }
       else bridgeAnswer = false;
@@ -58,7 +58,7 @@
     x.send();
   }
   next();
-  setTimeout(function () { go(bridgeAnswer === true); }, 6000);   // never stuck on a black screen
+  setTimeout(function () { go(bridgeAnswer === true); }, 3000);   // never stuck on a black screen
 })();
 </script>
 </body>
