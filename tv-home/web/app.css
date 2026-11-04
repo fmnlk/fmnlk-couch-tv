@@ -281,6 +281,13 @@ body {
 .lite .tile.focus .face, .lite .tile.focus .face::after, .lite .bg img.on { animation: none; }
 .lite .face { transition: none; }
 .lite .ncard, .lite .people.head { transition: transform 160ms ease-out; }
+/* lite, Home settings: no fading mask over the list (redrawn on every frame), no smooth scrolling
+   (it restarted on every press and made the list slide about), no animated rows, a solid backdrop
+   instead of the scenes showing through, and the space between rows that flex gap gives newer TVs */
+.lite .set-rows { -webkit-mask-image: none; mask-image: none; scroll-behavior: auto; }
+.lite .srow, .lite .ssec { transition: none; }
+.lite .settings { background: rgba(10, 8, 12, 0.95); }
+.lite .set-rows > * + *, .lite .set-secs > * + * { margin-top: 0.5rem; }
 
 /* glass, as on the lock screen */
 .theme-night .people, .theme-night .qbtn, .theme-night .grid, .theme-night .ncard {

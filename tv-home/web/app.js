@@ -1562,6 +1562,9 @@
     clearFocus();
     $("settings").classList.add("on");
     document.documentElement.classList.add("setting");
+    setPlain = "";
+    var v = SCENES[scene] && SCENES[scene].video && sceneEls[scene].querySelector("video");
+    if (v) try { v.pause(); } catch (e) {}   // nothing plays under the settings
     renderSettings();
   }
   // Closing starts the page again when anything changed, so the look, scenes and words all agree.
@@ -1571,6 +1574,7 @@
     $("settings").classList.remove("on");
     document.documentElement.classList.remove("setting");
     zone = "grid";
+    playVideo(scene);
     if (SET.dirty) { SET.dirty = false; restart(); return; }
     paintFocus();
   }
@@ -2244,9 +2248,9 @@
   }
 
   // ---- drawing it ----
-  function rowHTML(r, i) {
+  function rowHTML(r, i, plain) {
     if (r.kind === "head") return '<div class="shead">' + esc(r.label) + "</div>";
-    var f = SET.col === "rows" && i === SET.ri, lifted = SET.lift === r.key;
+    var f = !plain && SET.col === "rows" && i === SET.ri, lifted = SET.lift === r.key;
     var cls = "srow k-" + r.kind + (f ? " focus" : "") + (lifted ? " lifted" : "") + (r.danger ? " danger" : "");
     var lead = "";
     if (r.avatar) lead = avatarHTML(r.avatar);
@@ -2264,6 +2268,7 @@
     return '<div class="' + cls + '"' + (r.lang ? ' lang="' + esc(r.lang) + '"' : "") + ">" + lead +
       '<span class="sl"><b>' + esc(label) + "</b>" + sub + "</span>" + value + tail + "</div>";
   }
+  var setPlain = "";
   function renderSettings() {
     var rows = rowsNow();
     if (SET.sub && !rows.length) { SET.sub = null; rows = rowsNow(); }
@@ -2285,7 +2290,17 @@
     $("set-crumb").textContent = SET.sub ? SET.sub.crumb : "";
     $("set-head").textContent = SET.sub ? SET.sub.title() : t("sec_" + SECS[SET.sec][0]);
     var box = $("set-rows");
-    box.innerHTML = rows.map(rowHTML).join("");
+    // Moving up and down only moves the focus: the rows stay as they are (redrawing them all, with
+    // a scene list's photos decoded again on every press, made an old TV lag and the list jump).
+    var plain = rows.map(function (r, i) { return rowHTML(r, i, true); }).join("");
+    if (plain !== setPlain || box.children.length !== rows.length) {
+      box.innerHTML = rows.map(function (r, i) { return rowHTML(r, i); }).join("");
+      setPlain = plain;
+    } else {
+      for (var ci = 0; ci < box.children.length; ci++) {
+        box.children[ci].classList.toggle("focus", SET.col === "rows" && ci === SET.ri && rows[ci].kind !== "head");
+      }
+    }
     $("set-msg").textContent = SET.msg || "";
     var cur = rows[SET.ri];
     $("set-hint").textContent = SET.typing ? t("hint_typing") : SET.lift ? t("hint_lift") : SET.col === "secs" ? t("hint_secs") :
