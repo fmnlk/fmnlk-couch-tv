@@ -180,6 +180,27 @@
   }
   jobs();
 
+  // ---------- started alone though there is a bridge: try it again now and then ----------
+  // The TV opens couch-tv as it comes on, often before its Wi-Fi or the computer is up, and then
+  // the sleep timer, the input button and the rest stayed away for the whole evening. Once the
+  // bridge answers, the app starts again through boot.html, now with it (never in Home settings).
+  if (/[?&]offline=1/.test(location.search) && S.bridge) {
+    var tries = 0;
+    var retry = function () {
+      if (tries++ > 80) return;
+      setTimeout(function () {
+        if (document.hidden || document.documentElement.classList.contains("setting")) { retry(); return; }
+        var x = new XMLHttpRequest();
+        x.open("GET", S.bridge.replace(/\/+$/, "") + "/api/health");
+        x.timeout = 3000;
+        x.onload = function () { if (x.status === 200) location.replace("boot.html"); else retry(); };
+        x.onerror = x.ontimeout = retry;
+        x.send();
+      }, tries <= 12 ? 5000 : 30000);   // every 5 s for a minute, then every 30 s
+    };
+    retry();
+  }
+
   // coming back to the app (after Netflix, say): read the lists again
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && window.tv && window.tv.resume) window.tv.resume();
