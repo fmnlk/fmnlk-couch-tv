@@ -288,6 +288,8 @@ body {
 .lite .srow, .lite .ssec { transition: none; }
 .lite .settings { background: rgba(10, 8, 12, 0.95); }
 .lite .set-rows > * + *, .lite .set-secs > * + * { margin-top: 0.5rem; }
+/* the quick buttons at the top right have their space from flex gap too, which a 2020 TV lacks */
+.lite .qbtns > * + * { margin-left: 0.75rem; }
 
 /* glass, as on the lock screen */
 .theme-night .people, .theme-night .qbtn, .theme-night .grid, .theme-night .ncard {
