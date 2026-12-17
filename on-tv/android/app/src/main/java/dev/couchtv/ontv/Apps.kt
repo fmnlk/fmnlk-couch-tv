@@ -6,24 +6,32 @@ package dev.couchtv.ontv
  * "app" = only the app opens. useWeb: open the JustWatch web link cut to the show page instead.
  * cold: restart the app first ("background" = only when it is not on screen). verify: wait until
  * the app reports it is really playing. See bridge/DEEPLINKS.md for how each was tested.
+ * alt: other packages of the same app (Fire TV has Amazon's own YouTube); pkg is whichever is
+ * installed, main first.
  */
 data class TvApp(
-    val id: String, val name: String, val pkg: String, val colour: String,
+    val id: String, val name: String, val main: String, val colour: String,
     val jw: List<String> = emptyList(), val deeplink: String = "app",
     val useWeb: Regex? = null, val cold: String? = null, val verify: Boolean = false,
-)
+    val alt: List<String> = emptyList(),
+) {
+    val pkgs get() = listOf(main) + alt
+    val pkg: String get() = if (alt.isEmpty() || Tv.hasPackage(main)) main else alt.firstOrNull { Tv.hasPackage(it) } ?: main
+}
 
 object Apps {
     val ALL = listOf(
         TvApp("netflix", "Netflix", "com.netflix.ninja", "#E50914", listOf("netflix", "netflixbasicwithads", "netflixkids"), "jw", cold = "background", verify = true),
-        TvApp("youtube", "YouTube", "com.google.android.youtube.tv", "#FF0000", listOf("youtubered", "youtube"), "jw"),
+        // Amazon's YouTube (Fire TV) takes the same youtube.com links as Google's.
+        TvApp("youtube", "YouTube", "com.google.android.youtube.tv", "#FF0000", listOf("youtubered", "youtube"), "jw",
+            alt = listOf("com.amazon.firetv.youtube")),
         TvApp("stan", "Stan", "au.com.stan.and", "#0072F5", listOf("stan"), "jw"),
         TvApp("binge", "Binge", "au.com.streamotion.ares.tv", "#1E1EFF", listOf("binge"), "search"),
         TvApp("abc-iview", "ABC iview", "au.net.abc.iview", "#00C3A5", listOf("iview"), "jw"),
         TvApp("sbs-on-demand", "SBS On Demand", "com.sbs.ondemand.tv", "#FFCC00", listOf("sbsondemand"), "jw",
             useWeb = Regex("(https://www\\.sbs\\.com\\.au/ondemand/[^/]+/[^/?#]+)"), cold = "always"),
         TvApp("disney-plus", "Disney+", "com.disney.disneyplus", "#113CCF", listOf("disneyplus"), "jw"),
-        TvApp("prime-video", "Prime Video", "com.amazon.amazonvideo.livingroom", "#00A8E1", listOf("amazonprimevideo", "amazon"), "jw"),
+        TvApp("prime-video", "Prime Video", "com.amazon.amazonvideo.livingroom", "#00A8E1", listOf("amazonprimevideo", "amazonprime", "amazonprimevideowithads", "amazon"), "jw"),
         TvApp("apple-tv", "Apple TV", "com.apple.atve.androidtv.appletv", "#111111", listOf("appletvplus", "itunes"), "jw"),
         TvApp("paramount-plus", "Paramount+", "com.cbs.ca", "#0064FF", listOf("paramountplus", "paramountpluspremium", "paramountplusbasicwithads"), "jw"),
         TvApp("kayo", "Kayo", "au.com.kayosports.tv", "#00E676"),
@@ -35,19 +43,24 @@ object Apps {
         TvApp("google-tv", "Google TV", "com.google.android.videos", "#4285F4", listOf("play", "googleplaymovies")),
         TvApp("twitch", "Twitch", "tv.twitch.android.app", "#9146FF"),
         TvApp("spotify", "Spotify", "com.spotify.tv.android", "#1DB954"),
+        TvApp("audible", "Audible", "com.audible.application.firetv", "#F8991D"),
         TvApp("plex", "Plex", "com.plexapp.android", "#E5A00D"),
+        // Nuvio, a Stremio-style player. com.nuvio.app is its Play Store build.
+        TvApp("nuvio", "Nuvio", "com.nuvio.tv", "#111111", alt = listOf("com.nuvio.app")),
+        TvApp("jellyfin", "Jellyfin", "org.jellyfin.androidtv", "#00A4DC"),
+        TvApp("rtp-play", "RTP Play", "pt.rtp.play", "#111111"),
         TvApp("moonlight", "Moonlight", "com.limelight", "#2A2A2A"),
         TvApp("settings", "Settings", "com.android.tv.settings", "#5F6368"),
         TvApp("home", "Home", BuildConfig.APPLICATION_ID, "#000000"),
     )
     val BY_ID = ALL.associateBy { it.id }
-    val BY_PACKAGE = ALL.associateBy { it.pkg }
+    val BY_PACKAGE = ALL.flatMap { a -> a.pkgs.map { it to a } }.toMap()
     val BY_JW = ALL.flatMap { a -> a.jw.map { it to a } }.toMap()
 
     /** Packages that mean "a home screen is in front". */
     val HOME_PACKAGES = setOf(
         BuildConfig.APPLICATION_ID, "app.couchtv.launcher",
-        "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher", "com.android.tv.launcher",
+        "com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher", "com.google.android.leanbacklauncher", "com.android.tv.launcher",
     )
 
     /** Which app takes an https link, for /api/launch with a bare URL (a TV often has no browser). */

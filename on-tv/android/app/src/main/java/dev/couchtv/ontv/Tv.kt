@@ -3,11 +3,17 @@ package dev.couchtv.ontv
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.media.tv.TvContract
+import android.media.tv.TvInputInfo
+import android.media.tv.TvInputManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.content.pm.PackageManager
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ApiError(val status: Int, message: String) : Exception(message)
 
@@ -38,6 +44,9 @@ object Tv {
         val code = Keys.resolve(name) ?: throw ApiError(400, "unknown key: $name")
         if (!Adb.connected && code == "KEYCODE_HOME" && startHome()) return code
         if (!Adb.connected && code in VOLUME_CODES) { volumeLocal(code); return code }
+        // media keys always go Android's own way to the session that is playing (no ADB needed, and
+        // the ADB key shell was seen holding a key back until the next one on an Android 14 emulator)
+        if (code in MEDIA_CODES) { mediaLocal(code); return code }
         needAdb("Pressing keys")
         Adb.quick(if (hold) "input keyevent --longpress $code" else "input keyevent $code")
         return code
@@ -55,16 +64,40 @@ object Tv {
         ctx.packageManager.getInstalledApplications(0).map { it.packageName }.toSet()
     } catch (e: Exception) { emptySet() }
 
+    val LAUNCHER_ONLY = listOf("com.amazon.venezia", "com.audible.application.firetv")
+
     fun tvLaunchables(): List<android.content.pm.ResolveInfo> {
+        val pm = ctx.packageManager
         val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-        return ctx.packageManager.queryIntentActivities(q, 0).distinctBy { it.activityInfo.packageName }
+        // Fire TV's Appstore declares LAUNCHER, but no LEANBACK_LAUNCHER.
+        // Also Fire TV apps that declare only LAUNCHER (Audible, #238) and packages in app order.
+        val launcherPkgs = LAUNCHER_ONLY.toMutableSet()
+        val saved = runCatching { Store.readJson("app-order.json") as? JSONObject }.getOrNull()
+        saved?.optJSONArray("order")?.let { order ->
+            for (i in 0 until order.length()) {
+                val pkg = order.optString(i)
+                if (pkg.isNotEmpty()) launcherPkgs.add(pkg)
+            }
+        }
+        val extra = launcherPkgs.flatMap {
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(it), 0)
+        }
+        return (pm.queryIntentActivities(q, 0) + extra)
+            .distinctBy { it.activityInfo.packageName }
+    }
+
+    /** The same launch target for the TV tile and the phone remote. */
+    fun launchIntent(pkg: String): Intent? {
+        val pm = ctx.packageManager
+        // The store's ordinary LAUNCHER activity opens "Your Apps & Games", not the storefront.
+        val store = Intent("com.amazon.venezia.ade.FEATURED_LAUNCH").setPackage(pkg)
+            .takeIf { pkg == "com.amazon.venezia" && pm.resolveActivity(it, 0) != null }
+        return store ?: pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
     }
 
     /** Opens an app. ADB when connected (works from the background on every TV), else an intent. */
     fun launchPackage(pkg: String): String {
-        val pm = ctx.packageManager
-        val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
-            ?: throw ApiError(404, "$pkg is not installed on the TV")
+        val i = launchIntent(pkg) ?: throw ApiError(404, "$pkg is not installed on the TV")
         val comp = i.component
         if (Adb.connected && comp != null) {
             val out = Adb.shell("am start -n ${comp.packageName}/${comp.className} -a android.intent.action.MAIN -f 0x10200000", 12_000)
@@ -95,7 +128,7 @@ object Tv {
         return "intent"
     }
 
-    private fun start(i: Intent) {
+    fun start(i: Intent) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         var err: Exception? = null
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -109,6 +142,65 @@ object Tv {
     }
 
     /**
+     * The TV's own inputs: the HDMI ports and the rest Android lists, minus any the TV's owner hid,
+     * with the devices HDMI-CEC found behind each. Same JSON as the TV home app's tvInputs:
+     * [{id, label, type, devices: [..]}]. The home's Input menu and its pinned input tiles use it.
+     */
+    fun inputs(): JSONArray {
+        val all = runCatching {
+            (ctx.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager)?.tvInputList.orEmpty()
+                .filter { it.isPassthroughInput && (Build.VERSION.SDK_INT < 24 || !it.isHidden(ctx)) }
+        }.getOrDefault(emptyList())
+        val out = JSONArray()
+        for (p in all.filter { it.parentId == null }) {
+            val devices = JSONArray()
+            all.filter { it.parentId == p.id }.forEach { c -> inputLabel(c)?.let { devices.put(it) } }
+            out.put(JSONObject().put("id", p.id).put("label", inputLabel(p) ?: "")
+                .put("type", if (p.type == TvInputInfo.TYPE_HDMI) "hdmi" else "other").put("devices", devices))
+        }
+        return out
+    }
+
+    /** The name the TV gives an input: the one its owner set, else the TV's own. */
+    private fun inputLabel(i: TvInputInfo): String? = runCatching {
+        ((if (Build.VERSION.SDK_INT >= 24) i.loadCustomLabel(ctx) else null) ?: i.loadLabel(ctx))?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    /**
+     * Switch the TV to one input: Android's passthrough channel for it, which the TV's own input
+     * app plays (checked on a Xiaomi MiTV-MSSP3, MediaTek). If nothing takes that, the TV's input
+     * list screen instead. False: neither.
+     */
+    fun openInput(id: String): Boolean {
+        if (id.isBlank()) return false
+        val view = Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id))
+        if (ctx.packageManager.resolveActivity(view, 0) != null) return runCatching { start(view) }.isSuccess
+        return openInputs()
+    }
+
+    /** The TV's own input list screen, where it has one; on CVTE TVs, their input player (#320). */
+    fun openInputs(): Boolean = inputsIntent()?.let { runCatching { start(it) }.isSuccess } ?: false
+
+    /**
+     * The first input screen this TV has. CVTE TVs (StarSat and other Droidlogic builds) have no
+     * passthrough handler and no input list, only their own player, which opens on the last used
+     * input: its action first, then the TifLauncher app (it has no TV launcher entry).
+     */
+    private fun inputsIntent(): Intent? = INPUT_ACTIONS.asSequence().map { Intent(it) }
+        .firstOrNull { ctx.packageManager.resolveActivity(it, 0) != null }
+        ?: runCatching { ctx.packageManager.getLaunchIntentForPackage(CVTE_TIF_LAUNCHER) }.getOrNull()
+
+    /** Where a TV keeps its input list screen (the same list as the TV home app's). */
+    private val INPUT_ACTIONS = listOf(
+        "android.settings.TV_INPUT_SETTINGS",           // some Android TV builds
+        "com.android.tv.action.VIEW_INPUTS",            // the Live Channels input picker
+        "com.google.android.tv.action.VIEW_INPUTS",
+        "android.media.tv.action.SETUP_INPUTS",         // the system list of TV inputs
+        "com.cvte.intent.ACTION_TIF_PLAYER"             // CVTE's input player, on the last input (#320)
+    )
+    private const val CVTE_TIF_LAUNCHER = "com.cvte.tiflauncher"
+
+    /**
      * The TV's own settings. On Fire OS the plain Settings action goes through Amazon's home on its
      * way there, which the Fire TV Home watcher sends straight back, so its Settings screen is
      * opened by name.
@@ -116,6 +208,28 @@ object Tv {
     fun openSettings() {
         val fire = android.content.ComponentName("com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.MainSettingsActivity")
         start(if (FireHome.isFireTv) Intent().setComponent(fire) else Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /**
+     * The Bluetooth or network settings screen, for the home's quick buttons. Fire OS has no
+     * Bluetooth settings action, so on a Fire TV its own screens are opened by name; any other TV
+     * gets the standard Android ones. Some Google TVs have no Bluetooth settings screen another app
+     * may open (the Android 14 Google TV emulator has none), so a TV with none of these gets its
+     * main Settings rather than an error.
+     */
+    fun openSettingsScreen(which: String) {
+        val byName = { s: String -> Intent().setComponent(android.content.ComponentName.unflattenFromString(s)) }
+        val tries = when (which) {
+            "bluetooth" -> listOf(
+                byName("com.amazon.tv.settings.v2/.tv.controllers_bluetooth_devices.ControllersAndBluetoothActivity"),
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            "network" -> listOf(
+                byName("com.amazon.tv.settings.v2/.tv.network.NetworkActivity"),
+                Intent(Settings.ACTION_WIFI_SETTINGS))
+            else -> throw ApiError(400, "unknown settings screen: $which")
+        }
+        start(tries.firstOrNull { ctx.packageManager.resolveActivity(it, 0)?.activityInfo?.exported == true }
+            ?: Intent(Settings.ACTION_SETTINGS))
     }
 
     fun startHome(): Boolean = try {
@@ -144,6 +258,16 @@ object Tv {
 
     // ---------- volume ----------
     private val VOLUME_CODES = setOf("KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN", "KEYCODE_VOLUME_MUTE")
+    // Now playing (#31): play, pause and skip go to the active media session through AudioManager,
+    // which needs no ADB and no permission.
+    private val MEDIA_CODES = mapOf("KEYCODE_MEDIA_PLAY_PAUSE" to android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        "KEYCODE_MEDIA_PLAY" to android.view.KeyEvent.KEYCODE_MEDIA_PLAY, "KEYCODE_MEDIA_PAUSE" to android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+        "KEYCODE_MEDIA_NEXT" to android.view.KeyEvent.KEYCODE_MEDIA_NEXT, "KEYCODE_MEDIA_PREVIOUS" to android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    private fun mediaLocal(code: String) {
+        val k = MEDIA_CODES[code] ?: return
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, k))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, k))
+    }
 
     fun volume(): Map<String, Any?> {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -198,7 +322,9 @@ object Tv {
 
     // ---------- what is playing (dumpsys media_session, same parsing as the computer bridge) ----------
     data class Session(val pkg: String, var active: Boolean = false, var state: String? = null, var position: Long? = null,
-                       var updated: Long? = null, var speed: Double = 0.0, var title: String? = null, var subtitle: String? = null)
+                       var updated: Long? = null, var speed: Double = 0.0, var title: String? = null, var subtitle: String? = null,
+                       var queueTitle: String? = null, var album: String? = null, var duration: Long? = null,
+                       var pos_s: Double? = null, var dur_s: Double? = null)
 
     fun sessions(): Pair<Long?, List<Session>> {
         if (!Adb.connected) return null to emptyList()
@@ -213,6 +339,7 @@ object Tv {
                 line.startsWith("active=") && cur != null -> cur!!.active = line.endsWith("true")
                 line.startsWith("state=PlaybackState") && cur != null -> {
                     cur!!.state = Regex("\\{state=([A-Z_]+)\\(").find(line)?.groupValues?.get(1)
+                        ?: Regex("\\{state=(\\d+)[,}]").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { STATE_NAMES.getOrNull(it) }
                     cur!!.position = Regex("[ {]position=(-?\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
                     cur!!.updated = Regex("[ {]updated=(-?\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
                     cur!!.speed = Regex("speed=([-\\d.]+)").find(line)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
@@ -221,16 +348,57 @@ object Tv {
                     val parts = line.substringAfter("description=").split(", ").map { it.trim() }
                     cur!!.title = parts.getOrNull(0)?.takeIf { it != "null" && it.isNotEmpty() }
                     cur!!.subtitle = parts.getOrNull(1)?.takeIf { it != "null" && it.isNotEmpty() }
+                    cur!!.album = parts.getOrNull(2)?.takeIf { it != "null" && it.isNotEmpty() }
+                    val mDur = Regex("(?:duration|DURATION)=(\\d+)").find(line)
+                    if (mDur != null) {
+                        cur!!.duration = mDur.groupValues[1].toLongOrNull()
+                        cur!!.dur_s = cur!!.duration?.let { Math.round(it / 100.0) / 10.0 }
+                    }
                 }
+                cur != null && (line.contains("duration", ignoreCase = true) || line.contains("android.media.metadata.duration", ignoreCase = true)) -> {
+                    val mDur = Regex("(?:duration|DURATION)=(\\d+)").find(line)
+                    if (mDur != null) {
+                        cur!!.duration = mDur.groupValues[1].toLongOrNull()
+                        cur!!.dur_s = cur!!.duration?.let { Math.round(it / 100.0) / 10.0 }
+                    }
+                }
+                line.startsWith("queueTitle=") && cur != null ->
+                    cur!!.queueTitle = line.substringAfter("=").substringBeforeLast(", size=").trim().takeIf { it != "null" && it.isNotEmpty() }
+            }
+        }
+        for (s in found) {
+            if (s.position != null && s.position!! >= 0) {
+                val delta = if (uptime != null && s.updated != null && s.updated!! >= 0 && s.state == "PLAYING")
+                    Math.max(0L, uptime - s.updated!!)
+                else 0L
+                val posMs = s.position!! + (delta * s.speed).toLong()
+                s.pos_s = Math.max(0.0, Math.round(posMs / 100.0) / 10.0)
             }
         }
         return uptime to found
+    }
+
+    /** What some apps report as the title while a film plays, or on their browse screen: their own
+     *  name ("PrimeVideo" on a Sony, issue #23) or a placeholder. Never a show to keep watching. */
+    private val GENERIC = setOf("primevideo", "amazonprimevideo", "amazonvideo", "prime", "amazon", "netflix", "youtube", "disney",
+        "advertisement", "ad", "ads", "sponsored", "trailer", "preview", "loading", "nowplaying",
+        "unknown", "null", "untitled", "video", "tv", "live", "home")
+
+    fun genericTitle(title: String?, pkg: String?): Boolean {
+        val n = (title ?: "").lowercase().replace(Regex("[^a-z0-9]"), "")
+        if (n.isEmpty() || n in GENERIC || n.all { it.isDigit() }) return true
+        val app = pkg?.let { Apps.BY_PACKAGE[it] }
+        val own = listOfNotNull(app?.name, app?.id, pkg, pkg?.substringAfterLast('.')).map { it.lowercase().replace(Regex("[^a-z0-9]"), "") }
+        return n in own
     }
 
     val STATES = mapOf("PLAYING" to "playing", "PAUSED" to "paused", "BUFFERING" to "buffering", "CONNECTING" to "buffering",
         "FAST_FORWARDING" to "playing", "REWINDING" to "playing", "SKIPPING_TO_NEXT" to "buffering",
         "SKIPPING_TO_PREVIOUS" to "buffering", "SKIPPING_TO_QUEUE_ITEM" to "buffering", "STOPPED" to "stopped",
         "NONE" to "stopped", "ERROR" to "stopped")
+    /** PlaybackState's numbers, for older Android that prints `state=3` rather than `state=PLAYING(3)`. */
+    private val STATE_NAMES = listOf("NONE", "STOPPED", "PAUSED", "PLAYING", "FAST_FORWARDING", "REWINDING", "BUFFERING",
+        "ERROR", "CONNECTING", "SKIPPING_TO_PREVIOUS", "SKIPPING_TO_NEXT", "SKIPPING_TO_QUEUE_ITEM")
 
     /** True once the app's media session says PLAYING and its position moves on. */
     fun waitUntilPlaying(pkg: String, timeoutMs: Long = 30_000): Boolean {
