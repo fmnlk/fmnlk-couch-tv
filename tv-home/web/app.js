@@ -4454,7 +4454,17 @@
     } else if (STANDALONE) {
       ask = fetch(window.CouchSpotify ? window.CouchSpotify.url("api/now") : "api/now", { cache: "no-store" })
         .then(function (r) { return r.json(); });
-    } else ask = api("GET", "/api/music", null, 5000);
+    } else ask = api("GET", "/api/music", null, 5000).then(function (j) {
+      // the bridge gives position and duration in seconds (TV media sessions and Spotify's Web API
+      // alike); the card counts in milliseconds and runs the clock on from lastUpdateLocal
+      var m = j && j.music;
+      if (m) {
+        if (m.position != null) m.position = Number(m.position) * 1000;
+        if (m.duration != null) m.duration = Number(m.duration) * 1000;
+        m.lastUpdateLocal = Date.now();
+      }
+      return j;
+    });
     ask.then(function (j) {
       if (STANDALONE && j && j.music && window.CouchSpotify) window.CouchSpotify.warm();
       var had = !!music;
