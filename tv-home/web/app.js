@@ -1599,6 +1599,14 @@
 
   // Open-Meteo gives Celsius; Fahrenheit is worked out here when Home settings asks for it.
   function tempText(c) { return dg(WX_F ? Math.round(c * 9 / 5 + 32) + "°F" : c + "°"); }
+  // home.greeting in any language but English (whose greeting sits under the clock, greetingOn):
+  // "Good evening, <whoever is watching>" just above the date, in the date's colour and alignment
+  function dateGreeting(h) {
+    if (!NIGHT || HOME.greeting !== true || greetingOn()) return "";
+    var k = h >= 5 && h < 11 ? "greet_morning" : h >= 11 && h < 18 ? "greet_day" : h >= 18 ? "greet_evening" : "greet_night";
+    var p = peopleCount() ? PEOPLE[whoIndex()] : null;
+    return '<span class="greet">' + esc(t(k) + (p ? ", " + p.name : "")) + "</span>";
+  }
   function wxText(w) { var k = WMO_KEY[w.code]; return k ? t(k) : (w.text || ""); }
 
   // The town as the home draws it: only the place's own name, the part before the first comma
@@ -1668,7 +1676,7 @@
       var weatherParts = [place, w && tempText(w.temp), w && wxText(w)].filter(Boolean);
       date.classList.add("weather-lines");
       date.innerHTML = '<span class="dline"><span class="date-label">' + esc(day) +
-        '</span><span class="wx">' + weatherParts.map(esc).join(DOT) + "</span></span>";
+        '</span><span class="wx">' + weatherParts.map(esc).join(DOT) + "</span></span>" + dateGreeting(h);
     } else {
       date.classList.remove("weather-lines");
       var bar = DATE_BARS ? '<i class="vbar"></i>' : "";
@@ -1676,7 +1684,7 @@
         (place ? '<span class="wx-place">' + (DATE_BARS ? town(place) + bar : DOT + town(place) + DOT) + "</span>" : "") + wxIcon(w) + esc(tempText(w.temp)) +
         '<span class="ww">' + (DATE_BARS ? " " : DOT) + esc(wxText(w)) + "</span></span>" : "") +
         // no town yet (never a made up one): say once, in the weather's place, where to pick it
-        (!w && NIGHT && WX_SHOW && !CD && !wxPlaceSet() ? '<span class="wx wx-ask">' + bar + (DATE_BARS ? "" : DOT) + esc(t("wx_ask", { home: t("gear_home"), loc: t("sec_phone") })) + "</span>" : "") + "</span>";
+        (!w && NIGHT && WX_SHOW && !CD && !wxPlaceSet() ? '<span class="wx wx-ask">' + bar + (DATE_BARS ? "" : DOT) + esc(t("wx_ask", { home: t("gear_home"), loc: t("sec_phone") })) + "</span>" : "") + "</span>" + dateGreeting(h);
     }
     var ic = $("idle-clock"), idate = $("idle-date"), iwx = $("idle-wx");
     if (ic) ic.innerHTML = clockText;
