@@ -120,8 +120,20 @@
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge (it presses Source); a web app cannot open that list
     canOpenInputs: function () { return false; },
-    openInputs: function () { return false; }
+    openInputs: function () { return false; },
+    // photos sent from the phone, copied into the app by build.py, so they show with the computer off
+    localPhoto: function (name) { return (S.photos || []).indexOf(name) >= 0 ? "photos/" + name : null; }
   };
+
+  // ---------- what the bridge had when the app was built ----------
+  // Home settings and "For you" picks, for a TV that has not reached the bridge since it was
+  // installed. Once it has, its own (newer) copies win.
+  function seed(key, value) {
+    if (value == null) return;
+    try { if (localStorage.getItem(key) == null) localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+  if (S.settings) seed("tvhome.settings", { s: S.settings, updated: 0, pending: false });
+  if (S.picks) seed("tvhome.picks", S.picks);
 
   // ---------- the remote ----------
   // Arrows, OK (Enter) and Back (10009) reach the page by themselves. Tools (the remote's menu key)
@@ -184,18 +196,25 @@
   // The TV opens couch-tv as it comes on, often before its Wi-Fi or the computer is up, and then
   // the sleep timer, the input button and the rest stayed away for the whole evening. Once the
   // bridge answers, the app starts again through boot.html, now with it (never in Home settings).
-  if (/[?&]offline=1/.test(location.search) && S.bridge) {
+  var BRIDGES = (S.bridges && S.bridges.length ? S.bridges : [S.bridge]).filter(Boolean);
+  if (/[?&]offline=1/.test(location.search) && BRIDGES.length) {
     var tries = 0;
     var retry = function () {
       if (tries++ > 80) return;
       setTimeout(function () {
         if (document.hidden || document.documentElement.classList.contains("setting")) { retry(); return; }
-        var x = new XMLHttpRequest();
-        x.open("GET", S.bridge.replace(/\/+$/, "") + "/api/health");
-        x.timeout = 3000;
-        x.onload = function () { if (x.status === 200) location.replace("boot.html"); else retry(); };
-        x.onerror = x.ontimeout = retry;
-        x.send();
+        var left = BRIDGES.length, found = false;
+        BRIDGES.forEach(function (b) {
+          var x = new XMLHttpRequest();
+          x.open("GET", b.replace(/\/+$/, "") + "/api/health");
+          x.timeout = 3000;
+          var miss = function () { if (--left === 0 && !found) retry(); };
+          x.onload = function () {
+            if (x.status === 200 && !found) { found = true; location.replace("boot.html"); } else miss();
+          };
+          x.onerror = x.ontimeout = miss;
+          x.send();
+        });
       }, tries <= 12 ? 5000 : 30000);   // every 5 s for a minute, then every 30 s
     };
     retry();

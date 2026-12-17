@@ -283,7 +283,7 @@ card is drawn by the app itself, so it cannot be previewed in a browser.
 
 | Key | What it does |
 |---|---|
-| `bridge.host`, `bridge.port` [5400], `bridge.fallback_hosts` | Where the bridge runs. |
+| `bridge.host`, `bridge.port` [5400], `bridge.fallback_hosts` | Where the bridge runs. The Samsung app looks for it at `--bridge` and at each `fallback_hosts` address. |
 | `weather` | `lat`, `lon`, `place`, `timezone`, for the weather on the home (Open-Meteo, no key). A suburb or city is enough; never a home address. `timezone` (for example `Europe/London`) is also the time zone the bridge writes times in. |
 | `country` [`IT` when `home.language` is `it`, else "AU"] | Two letter code, for where shows stream (JustWatch), the country in links to Apple TV and Prime Video, and the country Claude is told about. |
 | `country_name` | Optional: what to call the country in Claude's prompts, if the built-in list does not know your code. |

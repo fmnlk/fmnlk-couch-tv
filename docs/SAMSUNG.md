@@ -118,6 +118,12 @@ the TV looks the name up only now and then and can miss it. With more than one T
 `build/samsung/CouchTV.wgt`. It holds the TV home, the app ids for Samsung, and a copy of your
 settings for when the computer is off. No passwords or keys go in it.
 
+So the home looks the same with the computer off, the build also copies in what the bridge has: the
+photos sent from the phone, the Home settings, and the "For you" picks (asked from the bridge if it
+is running; the TV keeps newer ones each time it reaches the bridge). Build again after sending new
+photos from the phone. A Mac on Wi-Fi with a private Wi-Fi address can get a new address now and
+then: list its other addresses in `bridge.fallback_hosts` and the app tries each of them.
+
 ### 3. Install it (the Samsung sign-in happens here, once)
 
 ```sh

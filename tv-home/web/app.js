@@ -410,10 +410,23 @@
 
   // The household's own photos (Home settings, "Your photos") are scenes too, with no cut-out and
   // no glass copy: the clock's fill is the photo itself, frosted in app.css (.s-own).
-  function photoSrc(p) { return p.file ? "http://tvos.invalid/photo/" + encodeURIComponent(p.file) : p.url; }
+  // A photo sent from the phone lives on the bridge. A copy built into the app (Samsung,
+  // TVOS.localPhoto) shows even with the computer off; otherwise it is read from the bridge this
+  // page is talking to, whatever address the computer had when the photo was sent.
+  function bridgePhoto(p) {
+    var name = String(p.url || "").split("/").pop();
+    var local = TV && TV.localPhoto ? TV.localPhoto(name) : null;
+    if (local) return local;
+    if (OFFLINE) return null;
+    return API && name ? API + "/photos/" + encodeURIComponent(name) : p.url;
+  }
+  function photoSrc(p) {
+    if (p.file) return "http://tvos.invalid/photo/" + encodeURIComponent(p.file);
+    return p.bridge ? bridgePhoto(p) : p.url;
+  }
   function ownScenes() {
-    // photos sent from the phone live on the bridge: with the computer off they would be black
-    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url) && !(OFFLINE && p.bridge); })
+    // with the computer off, a phone photo with no copy in the app would be black: left out
+    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url) && photoSrc(p); })
       .map(function (p, i) { return { id: "p-" + p.id, src: photoSrc(p), own: true, n: i + 1, fg: false, glass: false }; });
   }
   function sceneById(id) { return SCENE_LIB.concat(ownScenes()).filter(function (s) { return s.id === id; })[0] || null; }
@@ -1402,9 +1415,12 @@
       if (!it) return;
       if (it.recent) { opened(it.app.package); if (TV) TV.launch(it.app.package); return; }
       if (it.pick) {
+        // with no bridge to find the show: open its app, at least
+        var appOnly = function () { return !!(TV && it.app && it.app.package && TV.launch(it.app.package)); };
+        if (OFFLINE || data.bridge === false) { if (appOnly()) opened(it.app.package); return; }
         status(t("opening_in", { title: it.title, app: it.app.name }), true);
         api("POST", "/api/play", { title: it.title, service: it.service, who: NOBODY ? "both" : who }, 60000)
-          .then(function (res) { status(res.note || ""); }, function (e) { status(e.message); });
+          .then(function (res) { status(res.note || ""); }, function (e) { if (appOnly()) status(""); else status(e.message); });
         return;
       }
       status(it.app ? t("opening_in", { title: it.title, app: it.app.name }) : t("opening", { title: it.title }), true);
@@ -2469,7 +2485,9 @@
         try { wn = JSON.parse(TV.watchNext()) || []; } catch (e) {}
         PEOPLE.forEach(function (p) { data.showsBy[p.id] = wn; });
       } else if (RECENT) {
-        PEOPLE.forEach(function (p) { data.showsBy[p.id] = recentFor(p.id); });
+        // "For you" as the bridge last had it (kept on this TV), else the apps opened lately
+        data.picksBy = kept("tvhome.picks") || {};
+        PEOPLE.forEach(function (p) { data.showsBy[p.id] = withRecent(p.id, []); });
       }
       detectNew();
       status(computerNote() ? t("computer_off") : "", true);
@@ -2489,7 +2507,7 @@
           return api("GET", "/api/recs?who=" + p.id, null, 9000).then(function (j) {
             data.picksBy[p.id] = (j.picks || []).filter(function (x) { return x.playable !== false && x.app; });
           }, function () {});
-        }));
+        })).then(function () { keep("tvhome.picks", data.picksBy); });
       }) : Promise.resolve(),
       api("GET", "/api/screens").then(function (j) { data.screens = j.screens || []; }),
       // whoever the phone remote or this TV last set as watching
