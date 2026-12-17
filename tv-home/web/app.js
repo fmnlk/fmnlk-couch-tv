@@ -637,10 +637,10 @@
   var sleepEnds = null, picMode = null, picCanSet = false, picShown = false, picBusy = false, picModes = null;
   var qi = 0, menuI = 0, noteTimer = null, quickReady = false, quickEls = [];
 
-  function note(text) {
+  function note(text, ms) {
     clearTimeout(noteTimer);
     $("quick-note").textContent = text || "";
-    if (text) noteTimer = setTimeout(function () { $("quick-note").textContent = ""; }, 6000);
+    if (text) noteTimer = setTimeout(function () { $("quick-note").textContent = ""; }, ms || 6000);
   }
   function minutesLeft() {
     if (!sleepEnds) return 0;
@@ -651,12 +651,17 @@
   function nativeInputs() {
     try { return !!(TV && TV.canOpenInputs && TV.canOpenInputs()); } catch (e) { return false; }
   }
+  // A TV that says how to do these with its own remote (Samsung: TVOS.offlineHelp) keeps the sleep
+  // and input buttons with the computer off; pressing one says where to find it.
+  function offlineHelp(q) {
+    try { return TV && TV.offlineHelp ? TV.offlineHelp(q) : null; } catch (e) { return null; }
+  }
   function quickVisible() {
     return QUICK.filter(function (q) {
-      if (q === "sleep") return !OFFLINE;
+      if (q === "sleep") return !OFFLINE || !!offlineHelp("sleep");
       if (q === "picture") return !OFFLINE && picShown;
       if (q === "look") return true;
-      if (q === "input") return !OFFLINE || nativeInputs();
+      if (q === "input") return !OFFLINE || nativeInputs() || !!offlineHelp("input");
       return false;
     });
   }
@@ -754,6 +759,7 @@
   }
   function quickAction() {
     var q = quickVisible()[qi];
+    if (OFFLINE && (q === "sleep" || (q === "input" && !nativeInputs())) && offlineHelp(q)) { note(t(offlineHelp(q)), 12000); return; }
     if (q === "sleep") openMenu();
     else if (q === "picture") togglePicture();
     else if (q === "look") toggleLook();

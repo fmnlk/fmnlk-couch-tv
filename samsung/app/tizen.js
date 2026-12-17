@@ -121,6 +121,9 @@
     // the input button goes through the bridge (it presses Source); a web app cannot open that list
     canOpenInputs: function () { return false; },
     openInputs: function () { return false; },
+    // with the computer off the sleep and input buttons stay and say how to do it with Samsung's
+    // remote (a web app may not switch the TV off or change its input itself)
+    offlineHelp: function (q) { return { sleep: "samsung_sleep_help", input: "samsung_input_help" }[q] || null; },
     // photos sent from the phone, copied into the app by build.py, so they show with the computer off
     localPhoto: function (name) { return (S.photos || []).indexOf(name) >= 0 ? "photos/" + name : null; }
   };
