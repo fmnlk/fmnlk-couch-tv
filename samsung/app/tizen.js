@@ -193,6 +193,12 @@
   BRIDGE = decodeURIComponent(BRIDGE);
   var TV_ID = (location.search.match(/[?&]tv=([a-z0-9-]+)/) || [])[1] || "";
 
+  // 2020 and 2021 TVs (Chromium 85 and older) draw the scenes without full-screen filters (app.css,
+  // "lite"): a 2020 TV stuttered through every fade with them.
+  var UA = typeof navigator !== "undefined" && navigator.userAgent || "";
+  var CHROME = parseInt((UA.match(/Chrome\/(\d+)/) || [])[1], 10) || 0;
+  if (CHROME && CHROME < 85) document.documentElement.classList.add("lite");
+
   // ---------- optional debug log (build.py --log-url), for testing without a screenshot ----------
   var LOG = S.log || "";
   function send(kind, data) {
@@ -248,7 +254,10 @@
   // 10 character package id (Tubi is 3KA0pm7a7V); system ones are org.tizen.* or com.samsung.*.
   // A few store-installed extras are Samsung's own and stay hidden.
   var STORE = /^[A-Za-z0-9]{10}$/;
-  var HIDE = /^(e-Manual|Security Center|Samsung Promotion|Smarthub Connection Test)$/i;
+  var HIDE = /^(e-Manual|Security Center|Samsung Promotion|Smarthub Connection Test|Samsung TV Plus Privacy Settings|TVDeviceCare)$/i;
+  // apps' own background parts, listed as apps of their own (ArdMTContinueWatchingService, Aria
+  // Video CW BG Service, Mo5FtpAjGy.service)
+  var PART = /service$/i;
   var byPkg = {}, shown = [];
   function sortOut() {
     byPkg = {}; shown = [];
@@ -258,7 +267,8 @@
       if (pkg && !byPkg[pkg]) {
         byPkg[pkg] = a;
         shown.push({ package: pkg, label: MAP[pkg].name || a.name });
-      } else if (!pkg && a.show && STORE.test(a.packageId || "") && !HIDE.test(a.name || "") && !byPkg[a.id]) {
+      } else if (!pkg && a.show && STORE.test(a.packageId || "") && !HIDE.test(a.name || "") &&
+          !PART.test(a.id.split(".").pop() || "") && !byPkg[a.id]) {
         byPkg[a.id] = a;
         // a store tagline is left off the tile ("ZEE5 - Movies, Shows, LiveTV, ..." is "ZEE5")
         shown.push({ package: a.id, label: String(a.name || "").split(/\s+[-–—|:]\s+|:\s+/)[0] || a.name });
@@ -481,8 +491,23 @@
     keep: function (k, v) { try { localStorage.setItem("tvos." + k, v); } catch (e) {} },
     // the input button goes through the bridge (it presses Source); a web app cannot open that list
     canOpenInputs: function () { return false; },
-    openInputs: function () { return false; }
+    openInputs: function () { return false; },
+    // with the computer off the sleep and input buttons stay and say how to do it with Samsung's
+    // remote (a web app may not switch the TV off or change its input itself)
+    offlineHelp: function (q) { return { sleep: "samsung_sleep_help", input: "samsung_input_help" }[q] || null; },
+    // photos sent from the phone, copied into the app by build.py, so they show with the computer off
+    localPhoto: function (name) { return (S.photos || []).indexOf(name) >= 0 ? "photos/" + name : null; }
   };
+
+  // ---------- what the bridge had when the app was built ----------
+  // Home settings and "For you" picks, for a TV that has not reached the bridge since it was
+  // installed. Once it has, its own (newer) copies win.
+  function seed(key, value) {
+    if (value == null) return;
+    try { if (localStorage.getItem(key) == null) localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+  if (S.settings) seed("tvhome.settings", { s: S.settings, updated: 0, pending: false });
+  if (S.picks) seed("tvhome.picks", S.picks);
 
   // ---------- the remote ----------
   // Arrows, OK (Enter) and Back (10009) reach the page by themselves. Tools (the remote's menu key)
@@ -561,6 +586,34 @@
     x.send();
   }
   jobs();
+
+  // ---------- started alone though there is a bridge: try it again now and then ----------
+  // The TV opens couch-tv as it comes on, often before its Wi-Fi or the computer is up, and then
+  // the sleep timer, the input button and the rest stayed away for the whole evening. Once the
+  // bridge answers, the app starts again through boot.html, now with it (never in Home settings).
+  var BRIDGES = (S.bridges && S.bridges.length ? S.bridges : [S.bridge]).filter(Boolean);
+  if (/[?&]offline=1/.test(location.search) && BRIDGES.length) {
+    var tries = 0;
+    var retry = function () {
+      if (tries++ > 80) return;
+      setTimeout(function () {
+        if (document.hidden || document.documentElement.classList.contains("setting")) { retry(); return; }
+        var left = BRIDGES.length, found = false;
+        BRIDGES.forEach(function (b) {
+          var x = new XMLHttpRequest();
+          x.open("GET", b.replace(/\/+$/, "") + "/api/health");
+          x.timeout = 3000;
+          var miss = function () { if (--left === 0 && !found) retry(); };
+          x.onload = function () {
+            if (x.status === 200 && !found) { found = true; location.replace("boot.html"); } else miss();
+          };
+          x.onerror = x.ontimeout = miss;
+          x.send();
+        });
+      }, tries <= 12 ? 5000 : 30000);   // every 5 s for a minute, then every 30 s
+    };
+    retry();
+  }
 
   // coming back to the app (after Netflix, say): read the lists again
   document.addEventListener("visibilitychange", function () {

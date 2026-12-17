@@ -70,6 +70,9 @@ Ask for 16:9 at about 2K. Look at the result before going on, and make it again 
 
 Add `--4k` to also write `scene-<id>@2x.jpg`, a 3840x2160 copy. A 4K screen (or `home.hi_res` set to `always`) uses it, and every other screen keeps the 1080 file. A scene made without `--4k` works exactly as before: the home tries the 4K file first and falls back to the 1080 one when there is none. (A 4K copy is about 2 to 4 MB, so on a TV with little memory keep the number of 4K scenes modest.)
 
+A 4:3 or portrait photo (a selfie, say) looks zoomed in once it is cut to 16:9. `--whole` keeps
+all of it instead: the photo fills the height and a blurred, darker copy of it fills the sides.
+
 `beach` is the scene's id: lowercase letters and digits, up to 24, not a built-in scene's name. It
 writes `scene-beach.jpg` and `scene-beach-glass.jpg`, and prints an entry to paste into
 `config.json`.
@@ -103,6 +106,7 @@ Add the scene to `home.my_scenes` in `config.json`:
 | `clock.weight` [600] | Only with `inter`: 100 (thin) to 900 (heavy). |
 | `date` ["above"] | The date and weather line: `above` the clock or `below` it. It lines up with the clock's side. |
 | `text` ["light"] | `light`: white date, bright glass. `dark`: dark date and a smoky glass, for a pale picture. |
+| `video` [false] | `true`: the scene is a video, `scene-<id>.mp4` in the same folder (H.264, no sound; 720p at about 1.6 Mbit/s plays smoothly on a 2020 Samsung), looping and going on where it left off. `scene-<id>.jpg` is its still and the glass is made from it as usual. |
 | `cutout` [false] | `true` only when step 6 made `scene-<id>-fg.webp`. The tool prints it when it did. |
 | `video` [false] | `true` plays `scene-<id>.mp4`, a looping silent clip, over the photo ([step 7](#7-optional-a-moving-scene)). |
 | `when` [none] | `dawn`, `day`, `dusk` or `night`. With `home.sun_sync` on, the scene joins the built-in scene for that time of day, and the home steps through that group slowly (`home.sun_rotate_minutes`, 25 by default), so many scenes can follow the sun. Without `when` the scene takes its turn in the ordinary rotation, as before. The time of day comes from the sun's height at `weather.lat` and `weather.lon`: night below -6 degrees, dawn or dusk below 10, day above. |

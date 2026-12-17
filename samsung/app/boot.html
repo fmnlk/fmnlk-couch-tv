@@ -19,7 +19,12 @@
 (function () {
   "use strict";
   var S = window.COUCH_TIZEN || {};
-  var BRIDGE = (S.bridge || "").replace(/\/+$/, "");
+  // Every address the computer may have (build.py --bridge, bridge.fallback_hosts, its .local
+  // name): a Mac on Wi-Fi with a private address gets a new one now and then, and the app then
+  // started alone with the computer on. The first one that answers wins.
+  var BRIDGES = (S.bridges && S.bridges.length ? S.bridges : [S.bridge]).filter(Boolean)
+    .map(function (b) { return b.replace(/\/+$/, ""); });
+  var BRIDGE = BRIDGES[0] || "";
   var done = false;
 
   function go(live) {
@@ -54,16 +59,24 @@
   // the bridge's settings (people, weather place, the look), kept for when it is off
   if (!BRIDGE) bridgeAnswer = false;
   else {
-    var x = new XMLHttpRequest();
-    x.open("GET", BRIDGE + "/tv/config.js" + (S.tv ? "?tv=" + encodeURIComponent(S.tv) : ""));
-    x.timeout = 4000;
-    x.onload = function () {
-      if (x.status === 200 && /COUCH_CONFIG/.test(x.responseText)) { store("couch.configjs", x.responseText); bridgeAnswer = true; }
-      else bridgeAnswer = false;
-      next();
-    };
-    x.onerror = x.ontimeout = function () { bridgeAnswer = false; next(); };
-    x.send();
+    var left = BRIDGES.length;
+    BRIDGES.forEach(function (b) {
+      var x = new XMLHttpRequest();
+      x.open("GET", b + "/tv/config.js" + (S.tv ? "?tv=" + encodeURIComponent(S.tv) : ""));
+      x.timeout = 4000;   // each address at once, so a computer that is off costs 4 s at most
+      var miss = function () { if (--left === 0 && bridgeAnswer === null) { bridgeAnswer = false; next(); } };
+      x.onload = function () {
+        if (bridgeAnswer === null && x.status === 200 && /COUCH_CONFIG/.test(x.responseText)) {
+          store("couch.configjs", x.responseText);
+          store("couch.bridge", b);
+          BRIDGE = b;
+          bridgeAnswer = true;
+          next();
+        } else miss();
+      };
+      x.onerror = x.ontimeout = miss;
+      x.send();
+    });
   }
   next();
   setTimeout(function () { go(bridgeAnswer === true); }, 15000);   // never stuck on a black screen

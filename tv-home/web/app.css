@@ -402,6 +402,26 @@ html.clock-in-front .scene .gclock { z-index: 3; }
 /* 5 Rainforest dawn: warm light at the top, the clock low enough for the ridges to cross it */
 .s-dawn .shade { background: linear-gradient(180deg, rgba(50, 28, 12, 0.42) 0%, rgba(50, 28, 12, 0) 55%); }
 .s-dawn .gclock { top: 14.375rem; filter: drop-shadow(0 0.5rem 2.125rem rgba(60, 30, 10, 0.3)); }
+/* lite (samsung/app/tizen.js, older Samsung browsers): filters over the whole photo and the big
+   clock are redrawn on every frame of the fade, which a 2020 TV cannot keep up with. A dark layer
+   stands in for brightness(); the glass fills keep their own small filters. */
+.lite .scene .sbg, .lite .scene .fg, .lite .scene .gclock { filter: none !important; }
+.lite .s-night .shade { background-color: rgba(0, 0, 0, 0.14); }
+.lite .night .scene .shade { background-color: rgba(0, 0, 0, 0.28); }
+/* lite, and the focus: the focused tile's endless sway and sliding shine kept a 2020 TV redrawing
+   all the time, and shadows that animate are redrawn on every frame. Only movement is animated. */
+.lite .tile.focus .face, .lite .tile.focus .face::after, .lite .bg img.on { animation: none; }
+.lite .face { transition: none; }
+.lite .ncard, .lite .people.head { transition: transform 160ms ease-out; }
+/* lite, Home settings: no fading mask over the list (redrawn on every frame), no smooth scrolling
+   (it restarted on every press and made the list slide about), no animated rows, a solid backdrop
+   instead of the scenes showing through, and the space between rows that flex gap gives newer TVs */
+.lite .set-rows { -webkit-mask-image: none; mask-image: none; scroll-behavior: auto; }
+.lite .srow, .lite .ssec { transition: none; }
+.lite .settings { background: rgba(10, 8, 12, 0.95); }
+.lite .set-rows > * + *, .lite .set-secs > * + * { margin-top: 0.5rem; }
+/* the quick buttons at the top right have their space from flex gap too, which a 2020 TV lacks */
+.lite .qbtns > * + * { margin-left: 0.75rem; }
 
 /* a greeting and a short line under the clock (app.js mood, placeMood) */
 .mood { display: none; }
@@ -584,6 +604,12 @@ html.frost.theme-night .fz {
 .theme-night .date.tighter .wx { display: none; }
 /* the date sits just above each scene's clock; it fades out while the scenes swap */
 .theme-night .date.swap { opacity: 0; }
+/* home.greeting: a smaller line just above the date, in its colour and alignment */
+.date .greet { display: none; }
+.theme-night .date .greet {
+  display: block; position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 0.25rem;
+  font-size: 1.5rem; line-height: 2rem; font-weight: 400; opacity: 0.85; white-space: nowrap;
+}
 .scene-night .date { color: rgba(255, 232, 238, 0.92); }
 .scene-night .date .wx { color: rgba(255, 232, 238, 0.78); }
 .scene-golden .date { top: 6.625rem; }
@@ -634,6 +660,7 @@ html.spotify-align-center.theme-night .shelf {
 .theme-night .shelf-track { gap: 1.375rem; }
 .ncard { display: flex; align-items: center; gap: 1.25rem; width: 32.5rem; padding: 1rem; border-radius: 1.875rem; transition: transform 240ms var(--ease), box-shadow 240ms var(--ease); }
 .ncard .thumb { width: 10.5rem; height: 5.9375rem; flex: none; border-radius: 1rem; object-fit: cover; background: rgba(255, 255, 255, 0.08); }
+.ncard .thumb.logo { box-sizing: border-box; padding: 0.875rem 2.5rem; object-fit: contain; }
 .ncard .t { min-width: 0; flex: 1; }
 .ncard .nap { display: flex; align-items: center; gap: 0.625rem; font-size: 1.1875rem; line-height: 1.5rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.58); white-space: nowrap; overflow: hidden; }
 .ncard .nap img { width: 1.625rem; height: 1.625rem; border-radius: 0.4375rem; object-fit: cover; }
@@ -714,6 +741,9 @@ html.kw-poster.theme-night .shelf .show .caption span { margin-left: 0.75rem; fo
 .avatar-photo { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .people.head { padding: 0.375rem; border-radius: 50%; transition: transform 200ms var(--ease), box-shadow 200ms var(--ease); }
 .people.head .avatar { width: 4.75rem; height: 4.75rem; font-size: 2.125rem; }
+.people.head.named { align-items: center; padding: 0.375rem 1.75rem 0.375rem 0.375rem; border-radius: 3rem; }
+.people.head.named .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.625rem; }
+.people.head.named .pname { margin-left: 1rem; font-size: 1.625rem; font-weight: 600; white-space: nowrap; }
 .theme-night .people.head.focus, .people.head.focus { transform: scale(1.08); box-shadow: 0 0 0 0.1875rem #fff, 0 0.75rem 1.75rem rgba(0, 0, 0, 0.4); }
 .people-pop {
   display: none; position: absolute; left: 0; top: calc(100% + 1rem); z-index: 5; min-width: 24rem; padding: 0.625rem;

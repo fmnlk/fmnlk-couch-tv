@@ -107,7 +107,11 @@ the names must match. Test it once from the phone (TV, Picture) before you rely 
 ```
 
 Any number, up to 12. `name` is needed; `id` is made from the name if you leave it out; `colour`
-(a hex colour) is optional, otherwise each person gets one from a fixed set.
+(a hex colour) is optional, otherwise each person gets one from a fixed set. `photo` is optional:
+a square JPEG or PNG in `tv-home/web/people/` (git ignores that folder), shown in the round head
+instead of the initial, for example `"photo": "fabian-cansu.jpg"`. About 256 by 256 pixels is
+plenty. It is part of the TV app, so rebuild the app after adding one (`samsung/build.py`, or
+`scripts/build-apk.sh` for the Google TV app).
 
 **Profiles inside the apps (option B).** When "put on X" opens Netflix, Stan, Disney+ or any app
 that stops on "Who's watching?", the bridge presses the profile of whoever is watching, opens the
@@ -185,7 +189,7 @@ out the same way. The phone's People sheet keeps these marks when it renames or 
   `watch_next_per_app` apply, YouTube, Spotify, Twitch and Moonlight never show, a kids profile never gets
   them, and Remove from Keep watching hides one on this TV. Not tried on a real Fire TV yet.
 - **Dismissing a show:** hold OK on any card in Keep watching to open the menu and choose **Remove from Keep watching**. The card animates away and is hidden on that TV across restarts. It only hides the card in couch-tv: the app's own Continue watching row is not changed, and a show hidden here still shows on the TV's own home.
-- **Two:** the pill switch at the top left.
+- **Two:** the pill switch at the top left, or the head icon and its list with `home.people_menu`.
 - **Three or more:** a round head icon with the person's initial. OK opens the list.
 - With two or more people the switcher always shows, also before anyone has watched anything, so
   you can say who is watching first.
@@ -358,6 +362,9 @@ release opens the app rather than the show.
 | `ambient_weather` [`false`] | Soft rain, snow, fog and thunderstorm effects drawn over the Night look's scenes when Open-Meteo reports that weather for your place. Off unless you switch it on. `"snow"` or `"rain"` instead of `true` shows that one effect all the time, whatever the weather is (and needs neither Weather nor a place). `true` also needs Weather on. All three values (`true`, `"snow"`, `"rain"`) stop while an app or Settings is open, under the ambient clock and Screen off, and in the OLED and Loop looks, and never run under Lighter home or on an old WebView. Home settings, Weather, Ambient weather effects wins over it (ekagra-codes, #88). |
 | `ambient_sun_grade` [`false`] | A gentle tint over the Night look's scenes that follows the sun's height at `weather.lat` and `weather.lon` (cool at night, rose at sunrise and sunset, amber in the golden hour). Off unless you switch it on, and never under Lighter home or on an old WebView. Home settings, Weather, Sunlight colour grading wins over it. |
 | `christmas_look` [`false`] | Seasonal Christmas theme for the Night scenes and Classic looks: a subtle warm evergreen and hearth vignette, top-edge string lights, a `"Merry Christmas"` greeting above the date, warm gold focus accents, and gentle background snow. Off by default. Leaves OLED Cinema and Loop unchanged, and stops canvas snow and animations under Lighter home, old WebViews, reduced motion, Smart Idle, Screen off, or Settings. Home settings, Picture and sound, Look, Christmas theme wins over it. |
+| `people_menu` [false] | `true`: with two people, the round head icon and its list (as for three or more) instead of the pill switch, with the name beside it. |
+| `shuffle` [false] | `true`: the scenes and photos take turns in a new order every time the home starts. |
+| `computer_notice` [true] | `false`: no "the computer is off" note on the TV home when the bridge does not answer, for a computer that is only on some of the time. |
 | `dock_size` [10] | How many apps sit in the Night dock before Settings and More apps. 1 to 10. Everything else is behind More apps. The phone's Arrange apps keeps to the same number. |
 | `dock_banners` [`false`] | `true`: the Night dock shows each app's wide TV banner (16:9, as tall as the icon) instead of its square icon, like a streaming box's home. The dock shows one row of six; the apps after them, then Settings and More apps, wait in rows below the screen and slide up one row at a time as you press down (Keep watching fades out meanwhile, and comes back on the way up). More apps lists six to a row. Nothing else changes: the scenes, clock and Keep watching stay as they are. An app with no banner of its own gets the one the launcher draws. |
 | `inputs` [none] | Pinned external inputs/consoles displayed as dock and grid tiles. They take dock places, so the last apps move behind More apps. Each item can specify `port` (e.g. `1` for HDMI 1), `label` or `name` (e.g. `"PS5"`), `icon` (`"ps5"`, `"xbox"`, `"switch"`, `"hdmi"`, `"cable"`, or `"pc"`), `match` (substring matched against TV input labels or IDs), or `id`. Optional `image`: a picture for the tile, a file inside the app such as `"backgrounds/mine/console.svg"` (SVG, PNG, JPEG or WebP; no web addresses), shown in place of the drawn icon, which comes back if the picture does not load. On an LG the tile switches straight to that HDMI input (`com.webos.app.hdmi<N>`). On a Samsung the couch-tv app shows that HDMI port full screen (docs/SAMSUNG.md), with or without a bridge. For example: `[{"port": 1, "label": "PlayStation 5", "icon": "ps5"}]`. A TV can have its own list instead, `tvs[].inputs` (below). |
@@ -1002,7 +1009,7 @@ is the safe way to use the phone remote away from home.
 
 | Key | What it does |
 |---|---|
-| `bridge.host`, `bridge.port` [5400], `bridge.fallback_hosts` | Where the bridge runs. `fallback_hosts` lists other names the bridge may be opened by (see "Opening the bridge by another name" below). |
+| `bridge.host`, `bridge.port` [5400], `bridge.fallback_hosts` | Where the bridge runs. `fallback_hosts` lists other names the bridge may be opened by (see "Opening the bridge by another name" below). The Samsung app also looks for the bridge at each of them, for a computer whose address changes. |
 | `bridge.pairing_key` [""] | Optional API pairing key. Empty/unset by default. When set, clients (phone remote and TV front-ends) must authenticate with this key. |
 | `weather` | `lat`, `lon`, `place`, `timezone`, for the weather on the home (Open-Meteo, no key). A suburb or city is enough; never a home address. `timezone` (for example `Europe/London`) is also the time zone the bridge writes times in. |
 | `country` [`IT` for Italian, `DE` for German, `BE` for Dutch, `RS` for Serbian, `IL` for Hebrew, `CZ` for Czech, `PL` for Polish, `BR` for Brazilian Portuguese, `SA` for Arabic, `RO` for Romanian, `CN` for Simplified Chinese, `KR` for Korean, else `AU`] | Two letter code, for where shows stream (JustWatch), the country in links to Apple TV and Prime Video, and the country Claude is told about. |

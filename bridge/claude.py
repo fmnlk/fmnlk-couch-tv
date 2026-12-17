@@ -522,10 +522,11 @@ async def refresh_recs(who=None, force=False, lang=None):
 
 async def cached_recs(who=None, lang=None):
     entry = store.recs().get(_key(who))
-    stale = not entry or time.time() - entry.get("ts", 0) > RECS_MAX_AGE
+    # an empty list (a refresh that failed, say with no network) is tried again too
+    stale = not entry or not entry.get("picks") or time.time() - entry.get("ts", 0) > RECS_MAX_AGE
     if stale and not _recs_lock.locked():
         asyncio.create_task(refresh_recs(who, lang=lang))
-    if not entry:
+    if not entry or not entry.get("picks"):
         entry = store.recs().get("all")  # nothing for this person yet: show the shared picks
     if not entry:
         return [], None

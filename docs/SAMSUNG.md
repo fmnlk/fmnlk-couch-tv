@@ -136,6 +136,15 @@ TV on the computer:
   Then the home, the apps and Netflix opened quickly. Tell us how the bridge goes on yours, the Night scenes
   and the phone remote. Netflix ignores Back on its profile page, so Home, Couch TV is the way back.
 
+- **On a 2020 Samsung (GU82TU8079, Tizen 5.5), 1 November 2026, in Germany:** installed with
+  Apps2Samsung 3.1 and a new Samsung account. Its older browser had the same `inset` problem in
+  Home settings (they did not open) and stuttered through every scene fade; both fixed (`inset`
+  written out, and the "lite" drawing in `tizen.js`). The TV's remote channel on port 8001 answers
+  `ms.channel.unauthorized`, so the app cannot switch the TV off by itself: the sleep timer needs
+  the bridge. With no Watch Next on a Samsung, the shelf also shows each person's recently opened
+  apps. The TV lists apps' background parts (names ending in "Service") as apps; they are hidden.
+  The bridge on a Mac that is only on some of the time works: when it is off, the app runs alone.
+
 ## What works and what does not
 
 | | Samsung |
@@ -240,6 +249,12 @@ the TV looks the name up only now and then and can miss it. With more than one T
 `config.json`, add `--tv <id>` for this TV. This makes
 `build/samsung/CouchTV.wgt`. It holds the TV home, the app ids for Samsung, and a copy of your
 settings for when the computer is off. No passwords or keys go in it.
+
+So the home looks the same with the computer off, the build also copies in what the bridge has: the
+photos sent from the phone, the Home settings, and the "For you" picks (asked from the bridge if it
+is running; the TV keeps newer ones each time it reaches the bridge). Build again after sending new
+photos from the phone. A Mac on Wi-Fi with a private Wi-Fi address can get a new address now and
+then: list its other addresses in `bridge.fallback_hosts` and the app tries each of them.
 
 ### 3. Install it (the Samsung sign-in happens here, once)
 

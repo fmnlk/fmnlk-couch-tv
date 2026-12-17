@@ -10,7 +10,11 @@ Then install it, which signs it with your own Samsung certificate (docs/SAMSUNG.
 
 What goes in: the TV home (tv-home/web), samsung/app (the Samsung side), the app logos from the
 phone remote (any of your own in samsung/my-logos/<package>.png replace them), the Samsung app ids from bridge/apps.py, and the bridge's settings (from config.json,
-else config.example.json) as the copy the TV uses when the computer is off.
+else config.example.json) as the copy the TV uses when the computer is off. So the home looks the
+same with the computer off, the photos sent from the phone (bridge/data/photos), the Home settings
+the bridge keeps, and the bridge's "For you" picks (asked from it, if it is running) go in too (not
+in a --release build). The app looks for the bridge at --bridge and at every bridge.fallback_hosts
+address in turn: a Mac on Wi-Fi with a private address gets a new one now and then.
 --tv is the TV's id in config.json, for a house with more than one TV.
 --log-url sends the page's console and a copy of the screen's HTML to a computer, for testing.
 
@@ -25,6 +29,8 @@ import os
 import re
 import shutil
 import sys
+import urllib.parse
+import urllib.request
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -141,6 +147,60 @@ def couch_version():
     return m.group(1)
 
 
+def bridge_urls(first):
+    """--bridge, then the same port on bridge.fallback_hosts (and bridge.host), each once."""
+    if not first:
+        return []
+    u = urllib.parse.urlsplit(first)
+    port = u.port or config.BRIDGE.get("port") or 5400
+    out = [first]
+    for host in [config.BRIDGE.get("host")] + list(config.BRIDGE.get("fallback_hosts") or []):
+        if host and host != "your-computer.local":
+            url = f"{u.scheme or 'http'}://{host}:{port}"
+            if url not in out:
+                out.append(url)
+    return out
+
+
+def bridge_copy(bridge, tv, stage, key=""):
+    """What the bridge has that the home shows: the phone's photos, Home settings, the picks."""
+    out = {"bridges": bridge_urls(bridge)}
+    tv = tv or config.CONFIG.get("default_tv") or ((config.CONFIG.get("tvs") or [{}])[0].get("id"))
+    photos_dir = os.path.join(config.DATA, "photos")
+    if os.path.isdir(photos_dir):
+        names = sorted(n for n in os.listdir(photos_dir) if n.lower().endswith((".jpg", ".jpeg", ".png")))
+        if names:
+            os.makedirs(os.path.join(stage, "photos"), exist_ok=True)
+            for n in names:
+                shutil.copy(os.path.join(photos_dir, n), os.path.join(stage, "photos", n))
+            out["photos"] = names
+    try:
+        with open(os.path.join(config.DATA, f"settings.{tv}.json")) as f:
+            st = json.load(f).get("settings")
+        if isinstance(st, dict) and st:
+            out["settings"] = st
+    except (OSError, ValueError):
+        pass
+    picks = {}
+    for url in out["bridges"]:
+        try:
+            for p in config.public().get("people") or []:
+                q = urllib.parse.urlencode({"who": p["id"], **({"tv": tv} if tv else {})})
+                req = urllib.request.Request(f"{url}/api/recs?{q}", headers={"X-API-Key": key} if key else {})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    j = json.load(r)
+                picks[p["id"]] = [x for x in j.get("picks") or [] if x.get("playable") is not False and x.get("app")]
+            break
+        except Exception:
+            picks = {}
+    if picks:
+        out["picks"] = picks
+    print(f"from the bridge: {len(out.get('photos', []))} photos, "
+          f"{'Home settings' if 'settings' in out else 'no Home settings'}, "
+          f"{sum(map(len, picks.values()))} picks; looks for it at {', '.join(out['bridges']) or 'nowhere'}")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bridge", default="", help="the bridge's address, e.g. http://my-computer.local:5400")
@@ -235,6 +295,8 @@ def main():
         raise SystemExit(f"{tv_cfg['id']}: app_names must map app packages to names")
     settings = {"bridge": a.bridge.rstrip("/"), "tv": a.tv, "log": a.log_url.rstrip("/"), "sky_hdmi": sky, "key": key,
                 "version": version}
+    if not a.release:   # this household's photos, Home settings and picks: never in a release build
+        settings.update(bridge_copy(a.bridge.rstrip("/"), a.tv, stage, key))
     with open(os.path.join(stage, "settings.js"), "w") as f:
         f.write("window.COUCH_TIZEN = " + json.dumps(settings) + ";\n")
     table = {}

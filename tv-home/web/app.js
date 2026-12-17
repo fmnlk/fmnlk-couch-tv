@@ -524,7 +524,10 @@
   var $ = function (id) { return document.getElementById(id); };
   // shows is the row on screen (the whole row, or one app's cards while the remote follows an app);
   // showsBy and videosBy are the full lists per person, as the bridge (or Android's Watch Next) gave them
-  var data = { shows: [], showsBy: {}, videosBy: {}, apps: [], screens: [], bridge: null };
+  var data = { shows: [], showsBy: {}, videosBy: {}, picksBy: {}, apps: [], screens: [], bridge: null };
+  // No Watch Next to read (a Samsung): the shelf also shows the apps each person opened last on this
+  // TV, kept here per person (tvhome.recent.<id>), and the bridge's picks as "For you".
+  var RECENT = !!(TV && !TV.watchNext);
   // Whose Keep watching is showing. Remembered on this TV. Any number of people: none or one shows
   // no switcher, two the pill switch, three or more a round head icon that opens a list.
   // With nobody set up, everything is shown ("both" to the bridge).
@@ -1213,6 +1216,10 @@
     var st = sceneState();
     SCENES = st.order.filter(function (id) { return st.off.indexOf(id) < 0; }).map(sceneById).filter(Boolean);
     if (!SCENES.length) SCENES = [SCENE_LIB[0]];
+    // home.shuffle: a new order (and so a new first picture) every time the home starts
+    if (HOME.shuffle === true) for (var si = SCENES.length - 1; si > 0; si--) {
+      var sj = Math.floor(Math.random() * (si + 1)), sw = SCENES[si]; SCENES[si] = SCENES[sj]; SCENES[sj] = sw;
+    }
     SCENE_MS = Math.max(5, parseInt(ST.scene_seconds || HOME.scene_seconds, 10) || 20) * 1000;
     SUN_SYNC = typeof ST.sun_sync === "boolean" ? ST.sun_sync : !!HOME.sun_sync;
     var people = CFG.people || [{ id: "person1", name: "Person 1" }, { id: "person2", name: "Person 2" }];
@@ -1228,6 +1235,9 @@
     setPeople(localPeopleOrder(people, OFFLINE));
     newApps = kept("tvhome.apps.new") || [];
   }
+  // "The computer is off" in the corner: not with no bridge at all, nor with home.computer_notice
+  // false (a household that knows the computer is only on some of the time)
+  function computerNote() { return !ALONE && HOME.computer_notice !== false; }
   function lookSetting() {
     var l = ST.look || kept("tvhome.look") || HOME.look || "night";
     return (l === "classic" || l === "oled" || l === "loop") ? l : "night";
@@ -1475,7 +1485,7 @@
   function status(text, sticky) {
     clearTimeout(statusTimer);
     $("status").textContent = text || "";
-    if (text && !sticky) statusTimer = setTimeout(function () { status(data.bridge === false && !ALONE ? t("computer_quiet") : "", true); }, 6000);
+    if (text && !sticky) statusTimer = setTimeout(function () { status(data.bridge === false && computerNote() ? t("computer_quiet") : "", true); }, 6000);
   }
 
   function iconUrl(pkg) {
@@ -1755,13 +1765,17 @@
   // The household's own photos (Home settings, "Your photos") are scenes too, with no cut-out and
   // no glass copy: the clock's fill is the photo itself, frosted in app.css (.s-own).
   function photoSrc(p) {
+    // a copy built into the app (Samsung, samsung/build.py): shows even with the computer off
+    var local = p.file && TV && TV.localPhoto ? TV.localPhoto(p.file) : null;
+    if (local) return local;
     // a photo the phone's Home settings page sent to the home computer (bridge/phonepage.py): from there
     if (p.file && /^bridge[a-z0-9]+\.jpg$/.test(p.file) && !OFFLINE) return API + "/api/photo/" + encodeURIComponent(p.file) + (KEY ? "?key=" + encodeURIComponent(KEY) : "");
     if (p.url && p.url.indexOf("idb:") === 0) return IDB_URL[p.url.slice(4)] || "";
     return p.file ? "http://tvos.invalid/photo/" + encodeURIComponent(p.file) : p.url;
   }
   function ownScenes() {
-    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url); })
+    // with the computer off, a phone photo with no copy in the app would be black: left out
+    return (Array.isArray(ST.photos) ? ST.photos : []).filter(function (p) { return p && p.id && (p.file || p.url) && photoSrc(p); })
       .map(function (p, i) { return { id: "p-" + p.id, src: photoSrc(p), own: true, n: i + 1, fg: false, glass: false }; });
   }
   function sceneById(id) { return SCENE_LIB.concat(ownScenes()).filter(function (s) { return s.id === id; })[0] || null; }
@@ -4594,10 +4608,10 @@
   var btShown = false;   // the bridge can open the Bluetooth screen on this TV (GET /api/bluetooth-audio)
   var qi = 0, menuI = 0, noteTimer = null, quickReady = false, quickEls = [];
 
-  function note(text) {
+  function note(text, ms) {
     clearTimeout(noteTimer);
     $("quick-note").textContent = text || "";
-    if (text) noteTimer = setTimeout(function () { $("quick-note").textContent = ""; }, 6000);
+    if (text) noteTimer = setTimeout(function () { $("quick-note").textContent = ""; }, ms || 6000);
   }
   // A short confirmation in the middle of the top of the screen, for something that happened by
   // itself (the weekly Developer Mode extend) rather than a key press.
@@ -4641,6 +4655,11 @@
   }
   function nativeInputs() {
     try { return !!(TV && TV.canOpenInputs && TV.canOpenInputs()); } catch (e) { return false; }
+  }
+  // A TV that says how to do these with its own remote (Samsung: TVOS.offlineHelp) keeps the sleep
+  // and input buttons with the computer off; pressing one says where to find it.
+  function offlineHelp(q) {
+    try { return TV && TV.offlineHelp ? TV.offlineHelp(q) : null; } catch (e) { return null; }
   }
   function nativeScreensaver() {
     try { return !!(TV && TV.canStartScreensaver && TV.canStartScreensaver()); } catch (e) { return false; }
@@ -4732,13 +4751,13 @@
   function quickVisible() { return QUICK.filter(quickCan); }
   function quickCan(q) {
     {
-      if (q === "sleep") return !OFFLINE || nativeSleep();
+      if (q === "sleep") return !OFFLINE || nativeSleep() || !!offlineHelp("sleep");
       if (q === "picture") return !OFFLINE && picShown;
       if (q === "look") return true;
       if (q === "soundscape") return true;
       if (q === "headphones") return !!(TV && TV.openSettingsScreen) || (!OFFLINE && (ON_TV || btShown));
       if (q === "screen_off") return true;
-      if (q === "input") return !OFFLINE || nativeInputs();
+      if (q === "input") return !OFFLINE || nativeInputs() || !!offlineHelp("input");
       if (q === "screensaver") return nativeScreensaver();
       if (q === "bluetooth" || q === "network") return nativeSettingsScreen() || (ON_TV && !OFFLINE);
       if (q === "tvsettings") return !!(TV && (TV.launch || TV.openSettings)) || !OFFLINE;
@@ -5183,6 +5202,7 @@
   }
   function quickAction(one) {
     var q = one || quickVisible()[qi];
+    if (OFFLINE && ((q === "sleep" && !nativeSleep()) || (q === "input" && !nativeInputs())) && offlineHelp(q)) { note(t(offlineHelp(q)), 12000); return; }
     if (q === "sleep") openMenu();
     else if (q === "picture") togglePicture();
     else if (q === "look") toggleLook();
@@ -5333,7 +5353,8 @@
   // ---------------- who is watching: none, a pill switch for two, a head icon and a list for more ----------------
   var PALETTE = ["#ff9f0a", "#30b350", "#0a84ff", "#bf5af2", "#ff375f", "#00a5a8", "#5e5ce6", "#ac8e68"];
   function peopleCount() { return NOBODY ? 0 : PEOPLE.length; }
-  function isHead() { return peopleCount() >= 3; }
+  // home.people_menu: the head icon and its list for two people too, instead of the pill
+  function isHead() { return peopleCount() >= 3 || (peopleCount() === 2 && HOME.people_menu === true); }
   function colourOf(p) {
     if (p.colour) return p.colour;
     for (var h = 0, i = 0; i < p.id.length; i++) h = (h * 31 + p.id.charCodeAt(i)) >>> 0;
@@ -5346,7 +5367,8 @@
   // the photo in a circle when the account sent one; the initial on its colour stays underneath, so a
   // photo that does not load still shows the person (data-err="remove" takes the picture away)
   function avatarHTML(p) {
-    var ph = photoOfPerson(p);
+    // the account's photo, else this person's own in config.json (people.photo, in people/)
+    var ph = photoOfPerson(p) || (p.photo ? "people/" + encodeURIComponent(p.photo) : "");
     return '<span class="avatar' + (ph ? " has-photo" : "") + '" style="background:' + esc(colourOf(p)) + '">' + esc((p.name || "?").trim().charAt(0).toUpperCase()) +
       (ph ? '<img class="avatar-photo" src="' + esc(ph) + '" alt="" decoding="async" data-err="remove">' : "") + "</span>";
   }
@@ -5355,10 +5377,12 @@
   function renderPeople() {
     var el = $("people"), n = peopleCount();
     el.classList.toggle("none", n < 2);
-    el.classList.toggle("head", n >= 3);
-    if (n >= 3) {
+    var named = isHead() && HOME.people_menu === true;   // the name beside the head
+    el.classList.toggle("head", isHead());
+    el.classList.toggle("named", named);
+    if (isHead()) {
       var cur = PEOPLE[whoIndex()];
-      el.innerHTML = avatarHTML(cur) + '<span class="sr">' + esc(cur.name) + "</span>";
+      el.innerHTML = avatarHTML(cur) + '<span class="' + (named ? "pname" : "sr") + '">' + esc(cur.name) + "</span>";
     } else {
       el.innerHTML = PEOPLE.map(function (p) {
         return '<span class="person' + (p.id === who ? " on" : "") + '">' + esc(p.name) + "</span>";
@@ -5599,7 +5623,11 @@
     // custom cards keep the row (and its heading) even with Keep watching switched off
     document.documentElement.classList.toggle("kw-off", !KW_ON && !CARDS.length);
     var following = followName();
-    var kwText = following ? t("recently_on", { app: following }) : t(data.shows.length || !CARDS.length ? "keep_watching" : "custom_cards");
+    // a Samsung (RECENT): the bridge's picks are "For you"; with none, the apps opened lately
+    var forYou = data.shows.length && data.shows[0].pick;
+    var onlyRecent = RECENT && data.shows.length && !data.shows.some(function (it) { return !it.recent && !it.pick; });
+    var kwText = following ? t("recently_on", { app: following }) : forYou ? t("for_you") : onlyRecent ? t("recently_opened")
+      : t(data.shows.length || !CARDS.length ? "keep_watching" : "custom_cards");
     var headMode = SPOTIFY.separate_row === false || SPOTIFY.separate_row === "kw" ? "kw" : (SPOTIFY.separate_row === "none" ? "none" : "np");
     if (NIGHT && npVisible() && headMode === "none") {
       $("shelf-title").textContent = rowHasCards() ? kwText : "";
@@ -5613,7 +5641,9 @@
     if (!KW_ON) { track.innerHTML = ""; shelfEls = []; addCards(track); return; }   // row switched off: only the custom cards, if any
     if (!data.shows.length) {
       var name = PEOPLE[whoIndex()].name;
-      track.innerHTML = ((NIGHT && npVisible()) || CARDS.length) ? "" : '<p class="shelf-none">' + esc(peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name })) + "</p>";
+      var none = RECENT ? (peopleCount() < 2 ? t("recent_none_all") : t("recent_none", { name: name }))
+        : peopleCount() < 2 ? t("nothing_yet") : t("nothing_for", { name: name });
+      track.innerHTML = ((NIGHT && npVisible()) || CARDS.length) ? "" : '<p class="shelf-none">' + esc(none) + "</p>";
       shelfEls = [];
       addCards(track);
       return;
@@ -5637,6 +5667,8 @@
     if (NIGHT && !nightPosters()) {
       // lock screen notifications: glass cards, three in view, the row slides past the third
       track.innerHTML = data.shows.map(function (it) {
+        if (it.recent) return recentCard(it);   // a Samsung: an app opened lately, or a pick "For you"
+        if (it.pick) return pickCard(it);
         var art = slim(it.backdrop || it.poster), pkg = it.app && it.app.package, lg = appLogo(pkg);
         var ep = it.kind === "video" ? t("video_card") : it._newEp ? (t("new_episode") + " S" + it._newEp.season + " E" + it._newEp.episode) : it.season && it.episode ? "S" + it.season + " E" + it.episode : (it.episode_title || "");
         if (it.upnext) ep += " · Up next";
@@ -5951,6 +5983,53 @@
       shabTimer = setInterval(refreshShabbat, window.Shabbat.EVERY_MIN * 60000);
       shabSyncTimer = setInterval(shabbatSync, 15000);   // candle lighting and havdalah: within 15 seconds
     }
+  }
+
+  // ---------------- recently opened (RECENT) ----------------
+  function recentKey() { return "tvhome.recent." + (who || "all"); }
+  function recentFor(id) {
+    var by = {};
+    data.apps.forEach(function (a) { by[a.package] = a; });
+    return (kept("tvhome.recent." + id) || []).filter(function (r) { return r && by[r.p]; }).map(function (r) {
+      return { recent: true, id: r.p, title: by[r.p].name, at: r.at, app: { package: r.p, name: by[r.p].name } };
+    });
+  }
+  // With the bridge: its picks for this person, "For you". Without them: what is on the go, then the
+  // apps opened lately that are not already there.
+  function withRecent(id, items) {
+    var picks = (data.picksBy[id] || []).slice(0, 6).map(function (p) {
+      return { pick: true, title: p.title, type: p.type, year: p.year, service: p.service, backdrop: p.backdrop, poster: p.poster, app: p.app };
+    });
+    if (picks.length) return picks;
+    var shows = items.filter(function (it) { return !it.recent && !it.pick; });
+    var have = shows.map(function (it) { return it.app && it.app.package; });
+    return shows.concat(recentFor(id).filter(function (r) { return have.indexOf(r.id) < 0; })).slice(0, 12);
+  }
+  function noteRecent(pkg) {
+    var list = (kept(recentKey()) || []).filter(function (r) { return r && r.p !== pkg; });
+    list.unshift({ p: pkg, at: Date.now() });
+    keep(recentKey(), list.slice(0, 12));
+    if (who) data.showsBy[who] = withRecent(who, data.showsBy[who] || []);
+  }
+  // today: the time; before that: the weekday and the time
+  function whenOpened(at) {
+    var d = new Date(at), loc = window.I18N ? window.I18N.locale() : "en-AU";
+    var time = d.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit", hour12: !CLOCK24 });
+    return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString(loc, { weekday: "long" }) + " " + time;
+  }
+  function pickCard(it) {
+    var art = it.backdrop || it.poster, icon = iconUrl(it.app.package);
+    return '<div class="tile ncard pick">' +
+      (art ? '<img class="thumb" src="' + esc(art) + '" alt="" decoding="async">' : '<span class="thumb none"></span>') +
+      '<div class="t"><div class="nap">' + (icon ? '<img src="' + esc(icon) + '" alt="" onerror="this.remove()">' : "") +
+      esc(it.app.name) + "</div><b>" + esc(it.title) + "</b><i>" +
+      esc([t(it.type === "movie" ? "kind_movie" : "kind_tv"), it.year].filter(Boolean).join(" · ")) + "</i></div></div>";
+  }
+  function recentCard(it) {
+    var icon = iconUrl(it.app.package);
+    return '<div class="tile ncard">' +
+      (icon ? '<img class="thumb logo" src="' + esc(icon) + '" alt="" decoding="async">' : '<span class="thumb none"></span>') +
+      '<div class="t"><div class="nap">' + esc(it.at ? whenOpened(it.at) : "") + "</div><b>" + esc(it.title) + "</b></div></div>";
   }
 
   // ---------------- apps ----------------
@@ -6481,6 +6560,7 @@
     persistOrder();
   }
   function opened(pkg) {
+    if (RECENT) noteRecent(pkg);
     if (!isNew(pkg)) return;
     newApps = newApps.filter(function (p) { return p !== pkg; });
     keep("tvhome.apps.new", newApps);
@@ -7464,6 +7544,16 @@
       var it = data.shows[s];
       if (!it) return;
       OPENED = { zone: "shelf", id: it.id };
+      if (it.recent) { opened(it.app.package); if (TV) tvLaunch(it.app.package); return; }
+      if (it.pick) {
+        // with no bridge to find the show: open its app, at least
+        var appOnly = function () { return !!(TV && it.app && it.app.package && tvLaunch(it.app.package)); };
+        if (OFFLINE || data.bridge === false) { if (appOnly()) opened(it.app.package); return; }
+        status(t("opening_in", { title: it.title, app: it.app.name }), true);
+        api("POST", "/api/play", { title: it.title, service: it.service, who: NOBODY ? "both" : who }, 60000)
+          .then(function (res) { status(res.note || ""); }, function (e) { if (appOnly()) status(""); else status(e.message); });
+        return;
+      }
       status(it.app ? t("opening_in", { title: it.title, app: it.app.name }) : t("opening", { title: it.title }), true);
       if (it.upnext && it.link && it.app && TV && TV.openLink) {
         aerialLeave();
@@ -11089,9 +11179,13 @@
           var mine = wnFor(p, wn);
           data.showsBy[p.id] = kid ? mine : withPicks(mine, dismissed);   // apps' picks never for a kids profile
         });
+      } else if (RECENT) {
+        // "For you" as the bridge last had it (kept on this TV), else the apps opened lately
+        data.picksBy = kept("tvhome.picks") || {};
+        PEOPLE.forEach(function (p) { data.showsBy[p.id] = withRecent(p.id, []); });
       }
       detectNew();
-      status(ALONE ? "" : t("computer_off"), true);
+      status(computerNote() ? t("computer_off") : "", true);
       render();
       return Promise.resolve();
     }
@@ -11149,7 +11243,15 @@
       // the guest's name, if the phone remote changed it
       guestSync(),
       // the on-TV app's own ADB link: Quit app and Restart app need it
-      ON_TV && !OFFLINE ? api("GET", "/api/adb", null, 6000).then(function (j) { ON_TV_ADB = !!(j && j.connected); }, function () { ON_TV_ADB = false; }) : Promise.resolve()
+      ON_TV && !OFFLINE ? api("GET", "/api/adb", null, 6000).then(function (j) { ON_TV_ADB = !!(j && j.connected); }, function () { ON_TV_ADB = false; }) : Promise.resolve(),
+      // the bridge's picks for each person: one shows as "For you" (RECENT, a Samsung), kept for when it is off; last, so ok[] above keeps its order
+      RECENT ? people.then(function () {
+        return Promise.all(PEOPLE.map(function (p) {
+          return api("GET", "/api/recs?who=" + p.id, null, 9000).then(function (j) {
+            data.picksBy[p.id] = (j.picks || []).filter(function (x) { return x.playable !== false && x.app; });
+          }, function () {});
+        })).then(function () { keep("tvhome.picks", data.picksBy); });
+      }) : Promise.resolve()
     ];
     return Promise.all(jobs.map(function (p) { return p.then(function () { return true; }, function () { return false; }); }))
       .then(function (ok) {
@@ -11159,13 +11261,14 @@
         if (!apps) apps = (data.bridgeApps || []).filter(function (a) { return a.installed !== false && a.id !== "home"; })
           .map(function (a) { return { kind: "app", id: a.id, name: a.name, package: a.package, colour: a.colour }; });
         data.apps = sortApps(apps);
+        if (RECENT) PEOPLE.forEach(function (p) { data.showsBy[p.id] = withRecent(p.id, data.showsBy[p.id] || []); });
         if (!data.bridge) {   // no bridge: the order this TV keeps itself
           var lo = kept("tvhome.order.tv");
           if (lo && lo.packages) data.order = { saved: true, line: lo.line, packages: lo.packages };
         }
         reportApps();
         detectNew();
-        status(data.bridge ? "" : t("computer_quiet"), true);
+        status(data.bridge || !computerNote() ? "" : t("computer_quiet"), true);
         if (data.bridge) save();
         render();
         clearTimeout(retryTimer);

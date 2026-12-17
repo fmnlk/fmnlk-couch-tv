@@ -141,6 +141,9 @@ def clean_people(items):
         item = {"id": pid, "name": name}
         if isinstance(p.get("colour"), str) and re.fullmatch(r"#[0-9a-fA-F]{3,8}", p["colour"]):
             item["colour"] = p["colour"]
+        # A photo for the round head, a file in tv-home/web/people/ (git ignores it)
+        if isinstance(p.get("photo"), str) and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}\.(jpe?g|png)", p["photo"], re.I):
+            item["photo"] = p["photo"]
         # Kids and guests are left out of the household's taste (what "everyone" picks are based on).
         for flag in ("kid", "guest"):
             if p.get(flag) is True:
@@ -646,6 +649,15 @@ def _home(h):
     ae = _aerials(h.get("aerials"))
     if ae:
         out["aerials"] = ae
+    # two people: the head icon and its list instead of the pill switch
+    if h.get("people_menu") is True:
+        out["people_menu"] = True
+    # a new scene order, and first picture, every time the home starts
+    if h.get("shuffle") is True:
+        out["shuffle"] = True
+    # false: no "the computer is off" note on the TV home when the bridge does not answer
+    if h.get("computer_notice") is False:
+        out["computer_notice"] = False
     return out
 
 

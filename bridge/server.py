@@ -2445,6 +2445,9 @@ async def h_say_scene(request):
 async def h_recs(request):
     who = store.norm_who(request.query.get("who"))
     picks, updated = await claude.cached_recs(who, lang=home_settings().get("settings", {}).get("lang"))
+    # the app each pick plays in, for the TV home's "For you" card (its logo and name)
+    picks = [p | {"app": {"package": a["package"], "name": a["name"]}} if (a := apps.BY_ID.get(p.get("service"))) else p
+             for p in picks]
     return web.json_response({"ok": True, "updated": updated,
                               "continue": continue_items(who, request_base(request)), "picks": picks})
 

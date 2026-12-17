@@ -70,3 +70,6 @@ xcuserdata/
 # the ambient loops as rendered (tv-home/tools/loops/make-loops.mjs); copies go in tv-home/web/backgrounds/
 tv-home/tools/loops/out/
 .local/
+# profile photos (config.json people.photo)
+tv-home/web/people/*
+!tv-home/web/people/.gitkeep
