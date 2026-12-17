@@ -486,7 +486,10 @@
   function music(env) {
     if (env.demo) return { title: "Riptide", artist: "Vance Joy", art: demoImg("album"), state: "playing", app: "com.spotify.tv.android", source: "Spotify", pos: 82, dur: 215 };
     var m = dataOf(env).music;
-    return m && m.title ? { title: String(m.title), artist: String(m.artist || ""), art: m.art || "", state: m.state, app: m.package || "", source: String(m.source || m.app_name || ""), pos: +m.position || 0, dur: +m.duration || 0 } : null;
+    // the home keeps the card's song in milliseconds when it came from the bridge (m.ms) or the TV's
+    // own Spotify session (m.isSpotify); these widgets count whole seconds
+    var div = m && (m.ms || m.isSpotify) ? 1000 : 1;
+    return m && m.title ? { title: String(m.title), artist: String(m.artist || ""), art: m.art || "", state: m.state, app: m.package || "", source: String(m.source || m.app_name || ""), pos: Math.floor((+m.position || 0) / div), dur: Math.floor((+m.duration || 0) / div) } : null;
   }
   function photos(env, o) {
     var own = (o && o.opts && o.opts.image) ? [o.opts.image] : [];

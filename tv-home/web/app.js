@@ -3390,7 +3390,8 @@
     a.setForce(wxFixed() ? WX_AMBIENT : null);
     var wxOn = !!WX_AMBIENT && (WX_SHOW || wxFixed()) && !ambientBlocked();
     a.setEnabled(wxOn);
-    var xmasSnow = !!(CHRISTMAS && !OLED && !LOOP && !christmasDesignBg() && !ambientBlocked() && !ambientOpen && !reducedMotion());
+    // the music screen keeps the snow: the canvas comes in front of its dark veil there (app.css)
+    var xmasSnow = !!(CHRISTMAS && !OLED && !LOOP && !christmasDesignBg() && !ambientBlocked() && !reducedMotion());
     if (a.setChristmas) a.setChristmas(xmasSnow);
     a.setSunGradeEnabled(WX_SUN_GRADE && !LIGHTER && !OLD_ENGINE && !LOOP);
     // g01: the two full screen layers (the weather canvas and the lighting tint) only while one of them is in
@@ -3822,15 +3823,21 @@
     pBtn.innerHTML = ICONS.prev;
     plBtn.innerHTML = playing ? ICONS.pause : ICONS.play;
     nBtn.innerHTML = ICONS.next;
+    var sp = !!(music && music.source === "spotify");
+    // Spotify read from the account by the bridge (a Samsung, LG, VIDAA or Roku): the TV's media keys
+    // do not reach that song, so Play does nothing here. Only the Open Spotify button is left, and it
+    // takes the focus; before, the focus was pulled back to Play and Open Spotify could not be reached.
+    var spBridge = sp && !STANDALONE && !!oBtn;
     if (oBtn) {
       var appName = (music && music.app && music.app.name) || "";
       oBtn.innerHTML = ICONS.launch + '<span class="amb-open-txt">' + esc(appName || t("ambient_open_app")) + "</span>";
-      oBtn.classList.toggle("focus", zone === "ambient" && ambI === 3);
     }
-    var sp = !!(music && music.source === "spotify");
     pBtn.style.display = nBtn.style.display = sp ? "none" : "";
+    plBtn.style.display = spBridge ? "none" : "";
     if (oBtn) oBtn.style.display = sp && STANDALONE ? "none" : "";
-    if (sp && ambI !== 1 && !(ambI === 3 && !STANDALONE)) ambI = 1;
+    if (spBridge) ambI = 3;
+    else if (sp) ambI = 1;
+    if (oBtn) oBtn.classList.toggle("focus", zone === "ambient" && ambI === 3);
     pBtn.classList.toggle("focus", zone === "ambient" && ambI === 0);
     plBtn.classList.toggle("focus", zone === "ambient" && ambI === 1);
     nBtn.classList.toggle("focus", zone === "ambient" && ambI === 2);
@@ -3879,6 +3886,10 @@
 
     if (music.isSpotify) {
       // the local card counts in milliseconds, from the last report on; this screen counts whole seconds
+      curProgress = Math.floor(getPlaybackPosition() / 1000);
+      curDuration = Math.floor((music.duration || 0) / 1000);
+    } else if (music.ms) {
+      // the bridge's answer, already turned into milliseconds for the card (refreshMusic)
       curProgress = Math.floor(getPlaybackPosition() / 1000);
       curDuration = Math.floor((music.duration || 0) / 1000);
     } else {
@@ -4462,6 +4473,7 @@
         if (m.position != null) m.position = Number(m.position) * 1000;
         if (m.duration != null) m.duration = Number(m.duration) * 1000;
         m.lastUpdateLocal = Date.now();
+        m.ms = true;
       }
       return j;
     });

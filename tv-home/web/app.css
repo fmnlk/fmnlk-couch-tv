@@ -102,6 +102,9 @@ body {
   pointer-events: none;
   z-index: 0;
 }
+/* the music screen: snow, rain and the Christmas snow fall in front of its dark veil, not lost behind it;
+   the canvas takes no clicks, so the screen's buttons still work */
+html.ambient-active:not(.ambient-minimized) .weather-canvas { z-index: 46; }
 html:not(.amb-fx) .weather-canvas, html:not(.amb-fx) .ambient-lighting,   /* g01: not in the page unless in use (ambientSync) */
 .lighter .weather-canvas, .lighter .ambient-lighting,
 .old-engine .weather-canvas, .old-engine .ambient-lighting {
