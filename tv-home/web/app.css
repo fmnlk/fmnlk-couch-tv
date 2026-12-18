@@ -3329,9 +3329,27 @@ html.theme-night.theme-christmas .christmas-greet {
 }
 html.shabbat-mode .christmas-greet,
 html.setting .christmas-garland, html.setting .christmas-greet,
-html.expanded .christmas-garland, html.expanded .christmas-greet,
-html.ambient-active:not(.ambient-minimized) .christmas-garland,
-html.ambient-active:not(.ambient-minimized) .christmas-greet { display: none !important; }
+html.expanded .christmas-garland, html.expanded .christmas-greet { display: none !important; }
+/* The music screen in the Christmas theme: the garland and the greeting stay (in front of the screen's
+   veil, under the clock's header), and the screen takes the theme's champagne gold for its label, wave,
+   progress bar, cover rim and focused button. */
+html.theme-christmas:not(.theme-oled):not(.theme-loop).ambient-active:not(.ambient-minimized) .christmas-garland { z-index: 47; }
+html.theme-night.theme-christmas.ambient-active:not(.ambient-minimized) .christmas-greet { top: 7.4rem; }
+html.theme-christmas:not(.theme-oled):not(.theme-loop) .ambient-app {
+  color: #ffe5b4; background: rgba(255, 200, 110, 0.14); box-shadow: inset 0 0 0 0.0625rem rgba(255, 215, 150, 0.45);
+}
+html.theme-christmas:not(.theme-oled):not(.theme-loop).ambient-playing .ambient-wave span {
+  background: #ffd98a; box-shadow: 0 0 0.6rem rgba(255, 190, 90, 0.7);
+}
+html.theme-christmas:not(.theme-oled):not(.theme-loop) .ambient-bar-fill {
+  background: linear-gradient(90deg, #f7d58b, #ffeccc); box-shadow: 0 0 0.9rem rgba(255, 195, 100, 0.7);
+}
+html.theme-christmas:not(.theme-oled):not(.theme-loop) .ambient-art-wrap {
+  box-shadow: 0 2rem 4.5rem rgba(0, 0, 0, 0.7), 0 0 0 0.19rem rgba(255, 215, 150, 0.55), 0 0 3rem rgba(255, 180, 80, 0.35);
+}
+html.theme-christmas:not(.theme-oled):not(.theme-loop) .amb-btn.focus {
+  background: #ffe5b4 !important; box-shadow: 0 0 2rem rgba(255, 200, 110, 0.6), 0 0 0 0.25rem #ffe5b4;
+}
 html.theme-christmas:not(.theme-oled):not(.theme-loop) .date { color: #fff4df; }
 html.theme-christmas:not(.theme-oled):not(.theme-loop) .date .wx { color: rgba(255, 240, 210, 0.82); }
 html.theme-night.theme-christmas .gclock .rim { -webkit-text-stroke-color: rgba(255, 226, 175, 0.62); }
