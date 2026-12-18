@@ -3334,7 +3334,8 @@ html.expanded .christmas-garland, html.expanded .christmas-greet { display: none
    veil, under the clock's header), and the screen takes the theme's champagne gold for its label, wave,
    progress bar, cover rim and focused button. */
 html.theme-christmas:not(.theme-oled):not(.theme-loop).ambient-active:not(.ambient-minimized) .christmas-garland { z-index: 47; }
-html.theme-night.theme-christmas.ambient-active:not(.ambient-minimized) .christmas-greet { top: 7.4rem; }
+html.theme-night.theme-christmas.ambient-active:not(.ambient-minimized) .christmas-greet { top: 5.275rem; }
+html.theme-night.theme-christmas:not(.theme-oled):not(.theme-loop).ambient-active:not(.ambient-minimized) .date { transform: translateY(2.375rem); }
 html.theme-christmas:not(.theme-oled):not(.theme-loop) .ambient-app {
   color: #ffe5b4; background: rgba(255, 200, 110, 0.14); box-shadow: inset 0 0 0 0.0625rem rgba(255, 215, 150, 0.45);
 }
